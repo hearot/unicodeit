@@ -1,5 +1,8 @@
-import { combiningmarks, derivatives, operators, replacements, templates } from './data.ts';
+import {
+  combiningmarks, derivatives, operators, replacements, shortcutOperators, shortcuts, templates,
+} from './data.ts';
 import { replace } from './replace.ts';
+import { shortcutGroups } from './shortcuts.ts';
 
 const MAX_SUGGESTIONS = 15;
 
@@ -7,30 +10,46 @@ const latexInput = document.querySelector<HTMLInputElement>('#latexInput')!;
 const unicodeOutput = document.querySelector<HTMLInputElement>('#unicodeOutput')!;
 const permalink = document.querySelector<HTMLAnchorElement>('#permalink')!;
 const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
+const shortcutsToggle = document.querySelector<HTMLInputElement>('#shortcuts')!;
 const list = document.querySelector<HTMLUListElement>('#suggestions')!;
 
-const commands = [...new Map([
+/** The commands that can be suggested, where the last of those with the same name counts. */
+function suggestible(commands: [string, string][]) {
+  return [...new Map(commands)]
+    .filter(([latex, char]) => /^\\[A-Za-z]/.test(latex) && char !== '')
+    .sort(([a], [b]) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || a.length - b.length);
+}
+
+
+const standardCommands: [string, string][] = [
   ...combiningmarks.map(([latex, char]): [string, string] => [`${latex}{}`, `◌${char}`]),
-  ...templates.map(([latex, text]): [string, string] => [
-    `${latex}${'{}'.repeat(Math.max(...text.match(/#\d/g)!.map(argument => Number(argument[1]))))}`,
-    text.replace(/#\d/g, '◌'),
-  ]),
-  ...derivatives.map(([latex, sign]): [string, string] => [`${latex}{}{}`, `${sign}/${sign}`]),
   ...replacements,
   ...operators,
   ['\\ce{}', 'H₂O'],
   ['\\frac{}{}', 'a/b'],
   ['\\sqrt{}', '√'],
-])]
-  .filter(([latex, char]) => /^\\[A-Za-z]/.test(latex) && char !== '')
-  .sort(([a], [b]) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || a.length - b.length);
+];
+const shortcutCommands: [string, string][] = [
+  ...templates.map(([latex, text]): [string, string] => [
+    `${latex}${'{}'.repeat(Math.max(...text.match(/#\d/g)!.map(argument => Number(argument[1]))))}`,
+    text.replace(/#\d/g, '◌'),
+  ]),
+  ...derivatives.map(([latex, sign]): [string, string] => [`${latex}{}{}`, `${sign}/${sign}`]),
+  ...shortcuts,
+  ...shortcutOperators,
+];
+const suggestions = suggestible(standardCommands);
+const suggestionsAndShortcuts = suggestible([...standardCommands, ...shortcutCommands]);
+
+const NO_SHORTCUTS = '#no-shortcuts';  // in the address of the page
 
 let selected = -1;
 
 
 function convert() {
-  unicodeOutput.value = replace(latexInput.value);
-  permalink.href = `?${encodeURIComponent(latexInput.value)}`;
+  const shortcuts = shortcutsToggle.checked;
+  unicodeOutput.value = replace(latexInput.value, { shortcuts });
+  permalink.href = `?${encodeURIComponent(latexInput.value)}${shortcuts ? '' : NO_SHORTCUTS}`;
   copyButton.disabled = unicodeOutput.value === '';
 }
 
@@ -78,6 +97,7 @@ function accept(latex: string) {
 
 function suggest() {
   const typed = typedCommand();
+  const commands = shortcutsToggle.checked ? suggestionsAndShortcuts : suggestions;
   const matches = typed ? commands.filter(([latex]) => latex.startsWith(typed.text)).slice(0, MAX_SUGGESTIONS) : [];
   if (matches.length === 0 || (matches.length === 1 && matches[0][0] === typed?.text)) {
     hideSuggestions();
@@ -126,6 +146,8 @@ list.addEventListener('mousedown', event => {
   if (option) accept(option.dataset.latex!);
 });
 
+shortcutsToggle.addEventListener('change', convert);
+
 document.querySelector('form')!.addEventListener('submit', event => event.preventDefault());
 
 unicodeOutput.addEventListener('focus', () => unicodeOutput.select());
@@ -141,6 +163,28 @@ copyButton.addEventListener('click', async () => {
     unicodeOutput.focus();  // no clipboard access: leave the text selected
   }
 });
+
+function element(tag: string, text: string) {
+  const created = document.createElement(tag);
+  created.textContent = text;
+  return created;
+}
+
+
+document.querySelector('#shortcutList')!.append(...shortcutGroups.flatMap(([title, rows]) => {
+  const list = document.createElement('dl');
+  const length = Math.max(...rows.map(([latex]) => latex.join(' ').length));
+  if (length < 10) list.className = 'short';
+  if (length > 30) list.className = 'long';
+  list.append(...rows.map(([latex, unicode]) => {
+    const row = document.createElement('div');
+    row.append(...latex.map(name => element('dt', name)), element('dd', unicode));
+    return row;
+  }));
+  return [element('h2', title), list];
+}));
+
+shortcutsToggle.checked = location.hash !== NO_SHORTCUTS;
 
 if (location.search) {
   try {

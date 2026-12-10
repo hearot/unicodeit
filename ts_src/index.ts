@@ -1,1 +1,1 @@
-export { replace } from './replace.ts';
+export { type ReplaceOptions, replace } from './replace.ts';

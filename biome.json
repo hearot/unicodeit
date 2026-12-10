@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["ts_src/**/*.ts", "!ts_src/data.ts", "tests/**/*.ts", "web/style.css"] },
+  "files": { "includes": ["ts_src/**/*.ts", "!ts_src/data.ts", "!ts_src/shortcuts.ts", "tests/**/*.ts", "web/style.css"] },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
   "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }

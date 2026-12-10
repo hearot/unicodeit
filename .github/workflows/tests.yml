@@ -36,10 +36,10 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run mypy
       - run: uv run pytest
-      - name: TypeScript data is up to date
+      - name: Generated files are up to date
         run: |
           uv run python -m unicodeit.export_data
-          git diff --exit-code ts_src/data.ts
+          git diff --exit-code ts_src docs
       - name: Installs without the development tools
         run: uvx --from . unicodeit '\alpha'
 

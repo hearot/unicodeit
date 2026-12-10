@@ -11,6 +11,17 @@ const cases: [latex: string, unicode: string][] = JSON.parse(
 for (const [latex, unicode] of cases) {
   test(`replace ${JSON.stringify(latex)}`, () => {
     assert.equal(replace(latex), unicode);
+    assert.equal(replace(latex, { shortcuts: true }), unicode);
+  });
+}
+
+const casesWithoutShortcuts: [latex: string, unicode: string][] = JSON.parse(
+  readFileSync(new URL('cases_without_shortcuts.json', import.meta.url), 'utf8'),
+);
+
+for (const [latex, unicode] of casesWithoutShortcuts) {
+  test(`replace ${JSON.stringify(latex)} without shortcuts`, () => {
+    assert.equal(replace(latex, { shortcuts: false }), unicode);
   });
 }
 
@@ -21,11 +32,13 @@ const hostile: [name: string, parts: [text: string, count: number][], unchanged:
 );
 
 for (const [name, parts, unchanged] of hostile) {
-  test(`replace ${name}`, { timeout: 30_000 }, () => {
-    const latex = parts.map(([text, count]) => text.repeat(count)).join('');
-    const unicode = replace(latex);
-    if (unchanged) assert.equal(unicode, latex);
-  });
+  for (const shortcuts of [true, false]) {
+    test(`replace ${name} ${shortcuts ? 'with' : 'without'} shortcuts`, { timeout: 30_000 }, () => {
+      const latex = parts.map(([text, count]) => text.repeat(count)).join('');
+      const unicode = replace(latex, { shortcuts });
+      if (unchanged) assert.equal(unicode, latex);
+    });
+  }
 }
 
 test('replace leaves what is nested too deeply as it was typed', () => {

@@ -1,0 +1,15 @@
+[
+  ["\\alpha^2 + \\mathbb{R} - \\frac{1}{2}", "α² + ℝ − ½"],
+  ["f: \\NN \\to \\RR", "f: \\NN → \\RR"],
+  ["\\Reals \\sube \\rArr \\isin", "\\Reals \\sube \\rArr \\isin"],
+  ["\\eps \\sm A\\inv \\half", "\\eps \\sm A\\inv \\half"],
+  ["\\lang x \\rang \\DD \\AA \\SS", "⟪ x ⟫ ⅅ Å ẞ"],
+  ["\\H{o} \\H", "ő \\H"],
+  ["\\cL \\bR \\fg \\calM \\frakm \\cal{L} \\mathcal{L} \\frak{g}", "\\cL \\bR \\fg \\calM \\frakm \\cal{L} ℒ 𝔤"],
+  ["\\abs{x^2} \\norm v \\set{\\alpha} \\abs", "\\abs{x²} \\norm v \\set{α} \\abs"],
+  ["\\bra{\\psi}\\ket{\\phi} \\mel{a}{H}{b}", "\\bra{ψ}\\ket{ϕ} \\mel{a}{H}{b}"],
+  ["\\dv[2]{f}{x} \\pdv{f}{x_1} \\vb{B} \\vb*{B} \\va{r} \\vu{n}", "\\dv[2]{f}{x} \\pdv{f}{x₁} \\vb{B} \\vb*{B} \\va{r} \\vu{n}"],
+  ["x\\Hom(A, B) 2\\tr A \\tr1 \\sin1 2\\sin x", "x\\Hom(A, B) 2\\tr A \\tr1 sin 1 2 sin x"],
+  ["x^{\\eps} x_\\inv \\hat\\vb \\frac{\\abs{x}}{2} \\sqrt{\\RR} \\mathbb{\\half}", "x^{\\eps} x_\\inv \\hat\\vb \\abs{x}/2 √(\\RR) \\mathbb{\\half}"],
+  ["\\sqrt[\\eps]{\\RR} ``\\RR'' \\ce{\\RR} \\textbf{\\RR}", "\\sqrt[\\eps]{\\RR} “\\RR” \\RR \\textbf{\\RR}"]
+]

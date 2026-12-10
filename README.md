@@ -61,6 +61,9 @@ Shortcuts that many preambles define, and the commands of the `physics` package:
 The names of such shortcuts are not standard, so the most common meaning is taken: `\PP` is ℙ
 and `\bR` is ℝ. `\AA` and `\SS` keep their meaning in LaTeX, Å and ẞ.
 
+See [all the shortcuts](docs/shortcuts.md). They can be [turned off](#without-the-shortcuts), so that
+`\RR` is left as it was typed.
+
 A hyphen becomes a minus sign in `a-b`, but not in a word like `e-mail`: one of its
 parts needs at least three letters.
 
@@ -139,6 +142,26 @@ import { replace } from 'unicodeit';
 console.log(replace('\\alpha'));
 ```
 
+### Without the shortcuts
+
+The [shortcuts](docs/shortcuts.md) are converted unless they are turned off:
+
+```sh
+unicodeit --no-shortcuts '\alpha \in \RR'
+```
+
+```py
+unicodeit.replace(r'\alpha \in \RR', shortcuts=False)
+```
+
+```js
+replace('\\alpha \\in \\RR', { shortcuts: false });
+```
+
+All of these give `α ∈ \RR`. The web page has a switch for it.
+
+### Untrusted text
+
 `replace` can be given text that is not trusted, like the messages a bot receives. It takes time in
 proportion to the length of the text, whatever is in it, and it does not fail on deep nesting: what
 is nested more than 50 levels deep is left as it was typed.
@@ -156,5 +179,5 @@ Created by [Sven Kreiss](https://www.svenkreiss.com) and
 [hearot](https://github.com/hearot). Released under the [MIT License](LICENSE).
 Some symbols come from [unimathsymbols](http://milde.users.sourceforge.net/LUCR/Math/data/unimathsymbols.txt),
 under the [LPPL](LICENSE.LPPL).
-The web page is set in [Computer Modern Unicode](https://cm-unicode.sourceforge.io), under the
+The web page uses [Computer Modern Unicode](https://cm-unicode.sourceforge.io), under the
 [OFL](web/fonts/LICENSE).

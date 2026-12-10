@@ -22,6 +22,9 @@ from .data import (
     DERIVATIVES,
     OPERATORS,
     REPLACEMENTS,
+    SHORTCUT_ALPHABETS,
+    SHORTCUT_OPERATORS,
+    SHORTCUTS,
     SUBSUPERSCRIPTS,
     TEMPLATES,
 )
@@ -40,7 +43,8 @@ MAX_DEPTH = 50
 MAX_REPEATED = 32
 
 SYMBOLS = dict(REPLACEMENTS + OPERATORS)
-MAX_KEY_LENGTH = max(len(latex) for latex in SYMBOLS)
+SHORTCUT_SYMBOLS = dict(SHORTCUTS + SHORTCUT_OPERATORS)
+MAX_KEY_LENGTH = max(len(latex) for latex in SYMBOLS | SHORTCUT_SYMBOLS)
 
 # Commands that put a mark on their argument. Some of them are listed in REPLACEMENTS,
 # which says what they become when there is no argument.
@@ -118,7 +122,7 @@ def _alphabets() -> dict[str, dict[str, str]]:
             base = SYMBOLS.get(match[2], match[2])
             if len(base) == 1:
                 alphabets.setdefault(match[1], {}).setdefault(base, char)
-    for alias, name in ALPHABET_ALIASES:
+    for alias, name in ALPHABET_ALIASES + SHORTCUT_ALPHABETS:
         alphabets[alias] = alphabets[name]
     return alphabets
 
@@ -127,14 +131,17 @@ ALPHABETS = _alphabets()
 
 ARGUMENT_COMMANDS = {
     *MARKS,
-    *ALPHABETS,
+    *(ALPHABETS.keys() - dict(SHORTCUT_ALPHABETS)),
     *TEXT_COMMANDS,
     *SCRIPT_COMMANDS,
     *FRACTIONS,
+    *(r'\sqrt', r'\pmod', r'\ce'),
+}
+SHORTCUT_ARGUMENT_COMMANDS = {
+    *dict(SHORTCUT_ALPHABETS),
     *TEMPLATE_BODIES,
     *DERIVATIVE_SIGNS,
     *BOLD_MARK_COMMANDS,
-    *(r'\sqrt', r'\pmod', r'\ce'),
 }
 
 # Short names for one letter of an alphabet, like \cL for \mathcal{L}, \bR for \mathbb{R}
@@ -148,11 +155,29 @@ SHORTHANDS = (
     (r'\b', r'\mathbb', string.ascii_uppercase),
     (r'\f', r'\mathfrak', string.ascii_letters),
 )
+_TAKEN = {*SYMBOLS, *ARGUMENT_COMMANDS, *SHORTCUT_ARGUMENT_COMMANDS, r'\fi'}
 for _prefix, _name, _letters in SHORTHANDS:
     for _letter in _letters:
         _latex = _prefix + _letter
-        if _letter in ALPHABETS[_name] and _latex not in ARGUMENT_COMMANDS and _latex != r'\fi':
-            SYMBOLS.setdefault(_latex, ALPHABETS[_name][_letter])
+        if _letter in ALPHABETS[_name] and _latex not in _TAKEN:
+            SHORTCUT_SYMBOLS.setdefault(_latex, ALPHABETS[_name][_letter])
+
+
+@dataclass(frozen=True)
+class _Commands:
+    """The commands that are converted."""
+
+    symbols: dict[str, str]  # what those without arguments become
+    with_arguments: set[str]
+    spaced: set[str]  # those that are separated from what is next to them
+
+
+COMMANDS = _Commands(SYMBOLS, ARGUMENT_COMMANDS, SPACED_COMMANDS)
+COMMANDS_AND_SHORTCUTS = _Commands(
+    SYMBOLS | SHORTCUT_SYMBOLS,
+    ARGUMENT_COMMANDS | SHORTCUT_ARGUMENT_COMMANDS,
+    SPACED_COMMANDS | {latex for latex, _ in SHORTCUT_OPERATORS},
+)
 
 
 def _simple_patterns() -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
@@ -196,6 +221,7 @@ class _Context:
     """
 
     depth: int
+    commands: _Commands
     braces: dict[int, int]  # where the group that opens at an index closes
     # The arguments that are converted already, by where they start. A command that cannot
     # be converted leaves its arguments in the text. Converting them again would take
@@ -205,16 +231,20 @@ class _Context:
     compound: tuple[int, int, bool] = (0, 0, False)  # see _is_in_word
 
 
-def replace(f: str) -> str:
-    """Replace the LaTeX expressions in `f` with Unicode characters."""
-    return _replace(f, 0)
+def replace(f: str, *, shortcuts: bool = True) -> str:
+    """Replace the LaTeX expressions in `f` with Unicode characters.
+
+    Without `shortcuts`, only standard commands are converted: those that many preambles and
+    packages define, like \\RR and \\abs{x}, are left as they were typed.
+    """
+    return _replace(f, 0, COMMANDS_AND_SHORTCUTS if shortcuts else COMMANDS)
 
 
-def _replace(f: str, depth: int) -> str:
+def _replace(f: str, depth: int, commands: _Commands) -> str:
     """Convert `f`, which is nested `depth` levels deep in the input."""
     if depth > MAX_DEPTH:
         return f
-    context = _Context(depth, _match_braces(f))
+    context = _Context(depth, commands, _match_braces(f))
     out: list[str] = []
     previous = ''  # the source of the last element of out
     i = 0
@@ -225,13 +255,18 @@ def _replace(f: str, depth: int) -> str:
         if not text:
             continue
         if out:
-            out[-1], text = _separate(previous, out[-1], source, text)
+            out[-1], text = _separate(previous, out[-1], source, text, commands)
         out.append(text)
         previous = source
     return ''.join(out)
 
 
-def _separate(previous: str, left: str, source: str, right: str) -> tuple[str, str]:
+def _convert_part(f: str, start: int, end: int, context: _Context) -> str:
+    """Convert the part of `f` from `start` to `end`, which is nested one level deeper."""
+    return _replace(f[start:end], context.depth + 1, context.commands)
+
+
+def _separate(previous: str, left: str, source: str, right: str, commands: _Commands) -> tuple[str, str]:
     """Return `left` and `right` such that they can be put next to each other."""
     is_script = source in SCRIPTS
     if _is_fraction(previous, left) and (
@@ -243,8 +278,8 @@ def _separate(previous: str, left: str, source: str, right: str) -> tuple[str, s
     if previous in BRAS and source in KETS and left[-1] == '|' and right[0] == '|':
         right = right[1:]
 
-    if (source in SPACED_COMMANDS and (left[-1].isalnum() or left[-1] in ')]')) or (
-        previous in SPACED_COMMANDS and not is_script and right[0].isalnum()
+    if (source in commands.spaced and (left[-1].isalnum() or left[-1] in ')]')) or (
+        previous in commands.spaced and not is_script and right[0].isalnum()
     ):
         right = ' ' + right
     return left, right
@@ -267,17 +302,18 @@ def _convert_next(f: str, i: int, context: _Context) -> tuple[str, int]:
     if f[i] == '-':
         return _convert_hyphens(f, i, context)
 
+    commands = context.commands
     command = COMMAND.match(f, i)
     for length in range(min(MAX_KEY_LENGTH, len(f) - i), 0, -1):
         latex = f[i : i + length]
         # A command ends where its letters end: \le must not match in \left.
-        if command and (i + length < command.end() or latex in ARGUMENT_COMMANDS):
+        if command and (i + length < command.end() or latex in commands.with_arguments):
             break
-        if latex in SYMBOLS:
+        if latex in commands.symbols:
             end = i + length
-            if command and not SYMBOLS[latex]:
+            if command and not commands.symbols[latex]:
                 end = _skip_spaces(f, end)
-            return SYMBOLS[latex], end
+            return commands.symbols[latex], end
 
     if command:
         return _convert_command(f, command.group(), command.end(), context)
@@ -287,7 +323,7 @@ def _convert_next(f: str, i: int, context: _Context) -> tuple[str, int]:
     if f.startswith('``', i):
         end = _find(f, "''", i + 2, context)
         if end >= 0:
-            return chr(0x201C) + _replace(f[i + 2 : end], context.depth + 1) + chr(0x201D), end + 2
+            return chr(0x201C) + _convert_part(f, i + 2, end, context) + chr(0x201D), end + 2
     return f[i], i + 1
 
 
@@ -314,6 +350,8 @@ def _find(f: str, text: str, i: int, context: _Context) -> int:
 
 def _convert_command(f: str, latex: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert the command `latex`, whose arguments start at `i`."""
+    if latex not in context.commands.with_arguments:
+        return latex, i
     if latex in MARKS:
         return _convert_mark(f, latex, i, context)
     if latex in FRACTIONS:
@@ -324,13 +362,11 @@ def _convert_command(f: str, latex: str, i: int, context: _Context) -> tuple[str
         end = context.braces.get(i)
         if end is None or context.depth >= MAX_DEPTH:
             return latex, i
-        return _convert_formula(f[i + 1 : end], context.depth + 1), end + 1
+        return _convert_formula(f[i + 1 : end], context.depth + 1, context.commands), end + 1
     if latex in TEMPLATE_BODIES:
         return _convert_template(f, latex, i, context)
     if latex in DERIVATIVE_SIGNS:
         return _convert_derivative(f, latex, i, context)
-    if latex not in ARGUMENT_COMMANDS:
-        return latex, i
 
     start = i + 1 if latex in STARRED_COMMANDS and f.startswith('*', i) else i
     argument = _argument(f, start, context)
@@ -388,7 +424,7 @@ def _convert_derivative(f: str, latex: str, i: int, context: _Context) -> tuple[
         close = f.find(']', start, start + MAX_REPEATED + 2)
         if close < 0:
             return latex, i
-        order = _to_script(_replace(f[start + 1 : close], context.depth + 1).strip(), '^') or ''
+        order = _to_script(_convert_part(f, start + 1, close, context).strip(), '^') or ''
         if not order:
             return latex, i
         start = close + 1
@@ -426,7 +462,7 @@ def _argument(f: str, i: int, context: _Context) -> tuple[str, int] | None:
         if end is None:
             return None
         if i not in context.converted:
-            content = _replace(f[i + 1 : end], context.depth + 1)
+            content = _convert_part(f, i + 1, end, context)
             context.converted[i] = (f'{{{content}}}', end + 1)
         return context.converted[i][0][1:-1], end + 1
     if f[i].isalnum() or f[i] == '\\':
@@ -482,7 +518,7 @@ def _convert_script(f: str, i: int, context: _Context) -> tuple[str, int]:
         end = context.braces.get(start)
         if end is None:
             return script, start
-        content = _replace(f[start + 1 : end], context.depth + 1)
+        content = _convert_part(f, start + 1, end, context)
         converted = _to_script(content, script)
         return converted or f'{script}{{{content}}}', end + 1
 
@@ -529,6 +565,7 @@ def _to_alphabet(text: str, alphabet: dict[str, str]) -> str:
 
 def _convert_mark(f: str, latex: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert the command `latex`, whose argument starts at `i`, to a combining mark."""
+    symbols = context.commands.symbols
     is_accent = ACCENT.fullmatch(latex) is not None
     start = i if is_accent else _skip_spaces(f, i)
 
@@ -536,15 +573,15 @@ def _convert_mark(f: str, latex: str, i: int, context: _Context) -> tuple[str, i
         end = context.braces.get(start)
         if end is None:
             return latex, i
-        content = _replace(f[start + 1 : end], context.depth + 1)
+        content = _convert_part(f, start + 1, end, context)
         if not content:
-            return SYMBOLS.get(latex, latex + '{}'), end + 1
+            return symbols.get(latex, latex + '{}'), end + 1
         if UNCONVERTED.search(content):
             return f'{latex}{{{content}}}', end + 1
         return _add_mark(content, MARKS[latex]), end + 1
 
-    if SYMBOLS.get(latex, MARKS[latex]) != MARKS[latex]:  # only a mark when it has braces
-        return SYMBOLS[latex], i
+    if symbols.get(latex, MARKS[latex]) != MARKS[latex]:  # only a mark when it has braces
+        return symbols[latex], i
 
     # Without braces, the argument is the next letter, digit or command.
     # A negated symbol can be anything that is not part of the syntax.
@@ -557,7 +594,7 @@ def _convert_mark(f: str, latex: str, i: int, context: _Context) -> tuple[str, i
         if content and not UNCONVERTED.search(content):
             return _add_mark(content, MARKS[latex]), end
 
-    return SYMBOLS.get(latex, latex), i
+    return symbols.get(latex, latex), i
 
 
 def _add_mark(text: str, mark: str) -> str:
@@ -603,7 +640,7 @@ def _convert_root(f: str, latex: str, i: int, context: _Context) -> tuple[str, i
         close = _find(f, ']', i, context)
         if close < 0:
             return SYMBOLS[latex], i
-        index = _replace(f[i + 1 : close], context.depth + 1)
+        index = _convert_part(f, i + 1, close, context)
         start = close + 1
 
     sign = ROOTS.get(index.strip())
@@ -635,9 +672,9 @@ def _enclose(text: str, simple: re.Pattern[str]) -> str:
     return text if simple.fullmatch(outline) else f'({text})'
 
 
-def _convert_formula(f: str, depth: int) -> str:
+def _convert_formula(f: str, depth: int, commands: _Commands) -> str:
     """Convert the chemical formula `f`, in the notation of mhchem."""
-    context = _Context(depth, _match_braces(f))
+    context = _Context(depth, commands, _match_braces(f))
     out: list[str] = []
     before = ''  # the last character of out
     i = 0

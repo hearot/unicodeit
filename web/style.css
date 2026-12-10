@@ -1,11 +1,5 @@
 /* Computer Modern, the typeface of TeX: see fonts/LICENSE */
 @font-face {
-  font-family: "CMU Serif";
-  src: url("fonts/cmu-serif.woff2") format("woff2");
-  font-display: swap;
-}
-
-@font-face {
   font-family: "CMU Typewriter Text";
   src: url("fonts/cmu-typewriter.woff2") format("woff2");
   font-display: swap;
@@ -14,21 +8,20 @@
 :root {
   --accent: light-dark(#0062e0, #1a9dff);  /* the two colors of the logo */
   --text: light-dark(#1a1a1a, #e6e6e6);
-  --muted: light-dark(#666, #999);
-  --rule: light-dark(#bbb, #4a4a4a);
+  --muted: light-dark(#666a71, #979ba3);
+  --rule: light-dark(#d5d7db, #3a3c40);
   --background: light-dark(#fff, #141414);
+  --hover: light-dark(#f1f2f4, #222326);
   --highlight: light-dark(#e5effc, #12335c);
 
-  --serif: "CMU Serif", "Latin Modern Roman", "Computer Modern", Georgia, serif;
   --typewriter: "CMU Typewriter Text", "Latin Modern Mono", ui-monospace, Consolas, monospace;
-  --math: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", var(--serif);
+  --math: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", serif;
 
   color: var(--text);
   background: var(--background);
   color-scheme: light dark;
-  font-family: var(--serif);
-  font-size: 112.5%;
-  line-height: 1.45;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -43,28 +36,35 @@ body {
   padding: 1.5rem 1.25rem;
 }
 
-a { color: var(--accent); }
+/* what is around the conversion is quiet until the pointer is on it */
+nav a, #permalink, .toggle, summary {
+  padding: .4rem .7rem;
+  color: var(--muted);
+  border-radius: .5rem;
+  font-size: .9rem;
+  text-decoration: none;
+  cursor: pointer;
+}
 
-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+header { display: flex; align-items: center; justify-content: space-between; }
 
 h1 {
-  display: flex;
-  align-items: center;
-  gap: .6rem;
   margin: 0;
   font-family: var(--typewriter);
   font-size: 1.3rem;
   font-weight: normal;
 }
 
-nav { display: flex; gap: 1.2rem; }
+h1 a { display: flex; align-items: center; gap: .6rem; color: inherit; text-decoration: none; }
+
+nav { display: flex; margin-right: -.7rem; }  /* aligns the text, not its padding */
 
 main { flex: 1; padding: clamp(2.5rem, 14vh, 7rem) 0 3rem; }
 
 .field { position: relative; margin-bottom: 2rem; }
-label { display: block; color: var(--muted); font-style: italic; }
+.field label { display: block; color: var(--muted); font-size: .85rem; }
 
-input {
+.field input {
   display: block;
   width: 100%;
   padding: .3rem 0 .4rem;
@@ -75,28 +75,72 @@ input {
   border-radius: 0;
   outline: 0;
   font-family: var(--typewriter);
-  font-size: 1.3rem;
+  font-size: 1.45rem;
   text-overflow: ellipsis;
   font-variant-ligatures: none;
 }
-input::placeholder { color: var(--muted); opacity: .6; }
-input:focus { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+.field input::placeholder { color: var(--muted); opacity: .6; }
+.field input:focus { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
 
-#unicodeOutput { font-family: var(--math); font-size: 1.9rem; }
+#unicodeOutput { font-family: var(--math); font-size: 2.1rem; }
 
-.actions { display: flex; align-items: baseline; gap: 1.2rem; margin: 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; }
+
+.toggle { display: flex; align-items: center; gap: .55rem; margin: 0 -.7rem 0 auto; }
+#shortcuts {
+  width: 1.8rem;
+  height: 1.05rem;
+  margin: 0;
+  padding: 2px;
+  appearance: none;
+  background: light-dark(#b9bcc2, #55585e);
+  border-radius: 1rem;
+  cursor: inherit;
+  transition: background .15s;
+}
+#shortcuts::before {
+  content: "";
+  display: block;
+  height: 100%;
+  aspect-ratio: 1;
+  background: #fff;
+  border-radius: 50%;
+  transition: translate .15s;
+}
+#shortcuts:checked { background: #0062e0; }
+#shortcuts:checked::before { translate: .75rem; }
 
 #copy {
-  min-width: 5rem;
-  padding: .3rem .9rem .35rem;
+  min-width: 5.2rem;
+  padding: .45rem 1rem;
   color: #fff;
   background: #0062e0;
   border: 0;
-  border-radius: 2px;
+  border-radius: .5rem;
   font: inherit;
+  font-size: .9rem;
+  font-weight: 500;
   cursor: pointer;
 }
-#copy:disabled { color: var(--muted); background: none; box-shadow: inset 0 0 0 1px var(--rule); cursor: default; }
+#copy:disabled { color: var(--muted); background: var(--hover); cursor: default; }
+
+#shortcutList { margin-top: 3rem; }
+summary { width: fit-content; margin-left: -.7rem; }
+
+h2 { margin: 2rem 0 .4rem; font-size: .95rem; font-weight: 600; }
+dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: 0 2rem; margin: 0; }
+dl.long { grid-template-columns: 100%; }
+dl.short { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+dl div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 .9rem;
+  padding: .3rem 0;
+  border-bottom: 1px solid var(--hover);
+}
+dt { color: var(--muted); font-family: var(--typewriter); }
+dd { min-width: 0; margin: 0 0 0 auto; overflow-wrap: anywhere; font-family: var(--math); font-size: 1.1rem; }
 
 #suggestions {
   position: absolute;
@@ -110,6 +154,7 @@ input:focus { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--acce
   background: var(--background);
   border: 1px solid var(--rule);
   border-top: 0;
+  border-radius: 0 0 .5rem .5rem;
   list-style: none;
   font-family: var(--typewriter);
 }
@@ -117,12 +162,14 @@ input:focus { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--acce
 #suggestions li { padding: .15rem .6rem; cursor: pointer; }
 #suggestions li span { display: inline-block; width: 2.6em; font-family: var(--math); }
 
-footer { color: var(--muted); font-size: .85rem; }
-footer a { color: inherit; }
+footer { color: var(--muted); font-size: .8rem; }
+footer a { color: inherit; text-decoration-color: var(--rule); text-underline-offset: .2em; }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-input:focus-visible { outline: 0; }  /* the rule under it shows the focus */
+.field input:focus-visible { outline: 0; }  /* the rule under it shows the focus */
 
+nav a:hover, #permalink:hover, .toggle:hover, summary:hover { color: var(--text); background: var(--hover); }
+footer a:hover { color: var(--text); }
 #copy:hover:enabled { background: #0a74f5; }
 #suggestions li:hover,
 #suggestions li[aria-selected="true"] { background: var(--highlight); }

@@ -2,7 +2,8 @@
 
 The conversion tables in `unicodeit/data.py` are the single source for both languages.
 `ts_src/data.ts` is generated from them, and `ts_src/replace.ts` is a port of
-`unicodeit/replace.py`. Both implementations are tested against `tests/cases.json`.
+`unicodeit/replace.py`. Both implementations are tested against `tests/cases.json`, and against
+`tests/cases_without_shortcuts.json` with the shortcuts turned off.
 
 ## Python
 
@@ -32,6 +33,8 @@ npm start        # serve the web page locally
 ## Add or change a symbol
 
 1. Edit `unicodeit/data.py`. Entries are sorted by the length of the LaTeX command, longest first.
+   Commands that are not standard LaTeX go in the tables of the shortcuts, and in the list in
+   `unicodeit/shortcuts.py`, which is shown on the web page and in [shortcuts.md](shortcuts.md).
 2. Add a case to `tests/cases.json`.
 3. Run `uv run python -m unicodeit.export_data`.
 

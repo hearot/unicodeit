@@ -7,11 +7,21 @@
 // bounded number of stack frames.
 
 import {
-    alphabetAliases, boldMarks, combiningmarks, derivatives, operators, replacements, subsuperscripts, templates,
+    alphabetAliases, boldMarks, combiningmarks, derivatives, operators, replacements, shortcutAlphabets,
+    shortcutOperators, shortcuts, subsuperscripts, templates,
 } from './data.ts';
 
 /** The result of a conversion and the index where to continue. */
 type Converted = [text: string, end: number];
+
+/** The commands that are converted. */
+interface Commands {
+    /** What those without arguments become. */
+    symbols: Map<string, string>;
+    withArguments: Set<string>;
+    /** Those that are separated from what is next to them. */
+    spaced: Set<string>;
+}
 
 /**
  * What is known about the string that is being converted.
@@ -19,6 +29,7 @@ type Converted = [text: string, end: number];
  */
 interface Context {
     depth: number;
+    commands: Commands;
     /** Where the group that opens at an index closes. */
     braces: Map<number, number>;
     /**
@@ -50,7 +61,8 @@ const MAX_DEPTH = 50;
 const MAX_REPEATED = 32;
 
 const symbols = new Map([...replacements, ...operators]);
-const maxKeyLength = Math.max(...[...symbols.keys()].map(latex => latex.length));
+const shortcutSymbols = new Map([...shortcuts, ...shortcutOperators]);
+const maxKeyLength = Math.max(...[...symbols.keys(), ...shortcutSymbols.keys()].map(latex => latex.length));
 
 const chars = (...codePoints: number[]) => codePoints.map(c => String.fromCodePoint(c));
 
@@ -132,14 +144,21 @@ for (const [alias, name] of alphabetAliases) alphabets.set(alias, alphabets.get(
 
 const argumentCommands = new Set([
     ...marks.keys(), ...alphabets.keys(), ...textCommands, ...scriptCommands.keys(), ...fractions,
-    ...templateBodies.keys(), ...derivativeSigns.keys(), ...boldMarkCommands.keys(),
     '\\sqrt', '\\pmod', '\\ce',
+]);
+
+for (const [alias, name] of shortcutAlphabets) alphabets.set(alias, alphabets.get(name)!);
+
+const shortcutArgumentCommands = new Set([
+    ...shortcutAlphabets.map(([latex]) => latex),
+    ...templateBodies.keys(), ...derivativeSigns.keys(), ...boldMarkCommands.keys(),
 ]);
 
 // Short names for one letter of an alphabet, like \cL for \mathcal{L}, \bR for \mathbb{R}
 // and \fg for \mathfrak{g}. After \c and \b the letter is a capital: \cr and \bf are not letters.
 const UPPERCASE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const LETTERS = UPPERCASE + UPPERCASE.toLowerCase();
+const taken = new Set([...symbols.keys(), ...argumentCommands, ...shortcutArgumentCommands, '\\fi']);
 for (const [prefix, name, letters] of [
     ['\\cal', '\\mathcal', LETTERS],
     ['\\scr', '\\mathcal', LETTERS],
@@ -152,11 +171,18 @@ for (const [prefix, name, letters] of [
     for (const letter of letters) {
         const latex = prefix + letter;
         const char = alphabets.get(name)!.get(letter);
-        if (char !== undefined && !argumentCommands.has(latex) && latex !== '\\fi' && !symbols.has(latex)) {
-            symbols.set(latex, char);
+        if (char !== undefined && !taken.has(latex) && !shortcutSymbols.has(latex)) {
+            shortcutSymbols.set(latex, char);
         }
     }
 }
+
+const standardCommands: Commands = { symbols, withArguments: argumentCommands, spaced: spacedCommands };
+const commandsAndShortcuts: Commands = {
+    symbols: new Map([...symbols, ...shortcutSymbols]),
+    withArguments: new Set([...argumentCommands, ...shortcutArgumentCommands]),
+    spaced: new Set([...spacedCommands, ...shortcutOperators.map(([latex]) => latex)]),
+};
 
 /** What needs no parentheses as a numerator, denominator and radicand. */
 const [NUMERATOR, DENOMINATOR, RADICAND] = (() => {
@@ -187,15 +213,25 @@ const ADDUCT = / ?\* ?|\.(?=[0-9A-Z])/y;
 const [GAS, PRECIPITATE, ADDUCT_DOT, BOND, TRIPLE_BOND] = chars(0x2191, 0x2193, 0xB7, 0x2013, 0x2261);
 
 
-/** Replace the LaTeX expressions in `f` with Unicode characters. */
-export function replace(f: string): string {
-    return convert(f, 0);
+export interface ReplaceOptions {
+    /**
+     * Whether to convert the shortcuts too: commands that many preambles and packages define,
+     * like `\RR` and `\abs{x}`. Without them, they are left as they were typed. True by default.
+     */
+    shortcuts?: boolean;
 }
 
 
-function newContext(f: string, depth: number): Context {
+/** Replace the LaTeX expressions in `f` with Unicode characters. */
+export function replace(f: string, { shortcuts = true }: ReplaceOptions = {}): string {
+    return convert(f, 0, shortcuts ? commandsAndShortcuts : standardCommands);
+}
+
+
+function newContext(f: string, depth: number, commands: Commands): Context {
     return {
         depth,
+        commands,
         braces: matchBraces(f),
         converted: new Map(),
         missing: new Set(),
@@ -205,9 +241,9 @@ function newContext(f: string, depth: number): Context {
 
 
 /** Convert `f`, which is nested `depth` levels deep in the input. */
-function convert(f: string, depth: number): string {
+function convert(f: string, depth: number, commands: Commands): string {
     if (depth > MAX_DEPTH) return f;
-    const context = newContext(f, depth);
+    const context = newContext(f, depth, commands);
     const out: string[] = [];
     let previous = '';  // the source of the last element of out
     let i = 0;
@@ -217,7 +253,7 @@ function convert(f: string, depth: number): string {
         i = end;
         if (!text) continue;
         if (out.length > 0) {
-            const [left, right] = separate(previous, out[out.length - 1], source, text);
+            const [left, right] = separate(previous, out[out.length - 1], source, text, commands);
             out[out.length - 1] = left;
             out.push(right);
         } else {
@@ -226,6 +262,12 @@ function convert(f: string, depth: number): string {
         previous = source;
     }
     return out.join('');
+}
+
+
+/** Convert the part of `f` from `start` to `end`, which is nested one level deeper. */
+function convertPart(f: string, start: number, end: number, context: Context): string {
+    return convert(f.slice(start, end), context.depth + 1, context.commands);
 }
 
 
@@ -255,7 +297,9 @@ function endsAlphanumeric(text: string): boolean {
 
 
 /** Return `left` and `right` such that they can be put next to each other. */
-function separate(previous: string, left: string, source: string, right: string): [string, string] {
+function separate(
+    previous: string, left: string, source: string, right: string, commands: Commands,
+): [string, string] {
     const isScript = scripts.has(source);
     if (isFraction(previous, left)
         && (isScript || (!isNumber(left) && (right[0] === '(' || ALPHANUMERIC.test(right))))) {
@@ -269,8 +313,8 @@ function separate(previous: string, left: string, source: string, right: string)
         right = right.slice(1);
     }
 
-    if ((spacedCommands.has(source) && (endsAlphanumeric(left) || left.endsWith(')') || left.endsWith(']')))
-        || (spacedCommands.has(previous) && !isScript && ALPHANUMERIC.test(right))) {
+    if ((commands.spaced.has(source) && (endsAlphanumeric(left) || left.endsWith(')') || left.endsWith(']')))
+        || (commands.spaced.has(previous) && !isScript && ALPHANUMERIC.test(right))) {
         right = ` ${right}`;
     }
     return [left, right];
@@ -293,11 +337,12 @@ function convertNext(f: string, i: number, context: Context): Converted {
     if (scripts.has(f[i])) return convertScript(f, i, context);
     if (f[i] === '-') return convertHyphens(f, i, context);
 
+    const { symbols, withArguments } = context.commands;
     const command = matchAt(COMMAND, f, i)?.[0];
     for (let length = Math.min(maxKeyLength, f.length - i); length > 0; length--) {
         const latex = f.slice(i, i + length);
         // A command ends where its letters end: \le must not match in \left.
-        if (command && (length < command.length || argumentCommands.has(latex))) break;
+        if (command && (length < command.length || withArguments.has(latex))) break;
         const char = symbols.get(latex);
         if (char !== undefined) {
             const end = i + length;
@@ -310,7 +355,7 @@ function convertNext(f: string, i: number, context: Context): Converted {
     if (accent) return convertMark(f, accent, i + accent.length, context);
     if (f.startsWith('``', i)) {
         const end = find(f, "''", i + 2, context);
-        if (end >= 0) return [`“${convert(f.slice(i + 2, end), context.depth + 1)}”`, end + 2];
+        if (end >= 0) return [`“${convertPart(f, i + 2, end, context)}”`, end + 2];
     }
     const char = charAt(f, i);
     return [char, i + char.length];
@@ -343,17 +388,17 @@ function find(f: string, text: string, i: number, context: Context): number {
 
 /** Convert the command `latex`, whose arguments start at `i`. */
 function convertCommand(f: string, latex: string, i: number, context: Context): Converted {
+    if (!context.commands.withArguments.has(latex)) return [latex, i];
     if (marks.has(latex)) return convertMark(f, latex, i, context);
     if (fractions.has(latex)) return convertFraction(f, latex, i, context);
     if (latex === '\\sqrt') return convertRoot(f, latex, i, context);
     if (latex === '\\ce') {
         const end = context.braces.get(i);
         if (end === undefined || context.depth >= MAX_DEPTH) return [latex, i];
-        return [convertFormula(f.slice(i + 1, end), context.depth + 1), end + 1];
+        return [convertFormula(f.slice(i + 1, end), context.depth + 1, context.commands), end + 1];
     }
     if (templateBodies.has(latex)) return convertTemplate(f, latex, i, context);
     if (derivativeSigns.has(latex)) return convertDerivative(f, latex, i, context);
-    if (!argumentCommands.has(latex)) return [latex, i];
 
     const start = starredCommands.has(latex) && f[i] === '*' ? i + 1 : i;
     const argument = convertArgument(f, start, context);
@@ -410,7 +455,7 @@ function convertDerivative(f: string, latex: string, i: number, context: Context
         const close = f.slice(start, start + 2 * MAX_REPEATED + 2).indexOf(']');
         const inner = f.slice(start + 1, start + close);
         if (close < 0 || [...inner].length > MAX_REPEATED) return [latex, i];
-        order = toScript(convert(inner, context.depth + 1).trim(), '^') ?? '';
+        order = toScript(convertPart(f, start + 1, start + close, context).trim(), '^') ?? '';
         if (!order) return [latex, i];
         start += close + 1;
     }
@@ -443,7 +488,7 @@ function convertArgument(f: string, i: number, context: Context): Converted | nu
         if (end === undefined) return null;
         let group = context.converted.get(start);
         if (!group) {
-            group = [`{${convert(f.slice(start + 1, end), context.depth + 1)}}`, end + 1];
+            group = [`{${convertPart(f, start + 1, end, context)}}`, end + 1];
             context.converted.set(start, group);
         }
         return [group[0].slice(1, -1), end + 1];
@@ -502,7 +547,7 @@ function convertScript(f: string, i: number, context: Context): Converted {
     if (f[start] === '{') {
         const end = context.braces.get(start);
         if (end === undefined) return [script, start];
-        const content = convert(f.slice(start + 1, end), context.depth + 1);
+        const content = convertPart(f, start + 1, end, context);
         return [toScript(content, script) ?? `${script}{${content}}`, end + 1];
     }
 
@@ -550,14 +595,14 @@ function toAlphabet(text: string, alphabet: Map<string, string>): string {
 /** Convert the command `latex`, whose argument starts at `i`, to a combining mark. */
 function convertMark(f: string, latex: string, i: number, context: Context): Converted {
     const mark = marks.get(latex)!;
-    const symbol = symbols.get(latex);
+    const symbol = context.commands.symbols.get(latex);
     const isAccent = !/[A-Za-z]/.test(latex);
     const start = isAccent ? i : skipSpaces(f, i);
 
     if (f[start] === '{') {
         const end = context.braces.get(start);
         if (end === undefined) return [latex, i];
-        const content = convert(f.slice(start + 1, end), context.depth + 1);
+        const content = convertPart(f, start + 1, end, context);
         if (!content) return [symbol ?? `${latex}{}`, end + 1];
         if (UNCONVERTED.test(content)) return [`${latex}{${content}}`, end + 1];
         return [addMark(content, mark), end + 1];
@@ -615,7 +660,7 @@ function convertRoot(f: string, latex: string, i: number, context: Context): Con
     if (f[i] === '[') {
         const close = find(f, ']', i, context);
         if (close < 0) return [symbols.get(latex)!, i];
-        index = convert(f.slice(i + 1, close), context.depth + 1);
+        index = convertPart(f, i + 1, close, context);
         start = close + 1;
     }
 
@@ -652,8 +697,8 @@ function enclose(text: string, simple: RegExp): string {
 
 
 /** Convert the chemical formula `f`, in the notation of mhchem. */
-function convertFormula(f: string, depth: number): string {
-    const context = newContext(f, depth);
+function convertFormula(f: string, depth: number, commands: Commands): string {
+    const context = newContext(f, depth, commands);
     const out: string[] = [];
     let before = '';  // the last character of out
     let i = 0;

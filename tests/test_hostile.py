@@ -13,12 +13,13 @@ import unicodeit
 HOSTILE = json.loads(Path(__file__).with_name('hostile.json').read_text(encoding='utf-8'))
 
 
+@pytest.mark.parametrize('shortcuts', [True, False])
 @pytest.mark.parametrize(
     ('parts', 'unchanged'), [case[1:] for case in HOSTILE], ids=[case[0] for case in HOSTILE]
 )
-def test_hostile(parts, unchanged):
+def test_hostile(parts, unchanged, shortcuts):
     latex = ''.join(text * count for text, count in parts)
-    unicode = unicodeit.replace(latex)
+    unicode = unicodeit.replace(latex, shortcuts=shortcuts)
     if unchanged:
         assert unicode == latex
 

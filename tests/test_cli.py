@@ -10,6 +10,8 @@ import pytest
     [
         (['\\Sigma'], 'Σ'),
         (['\\alpha', '\\beta'], 'α β'),
+        (['\\RR', '\\alpha'], 'ℝ α'),
+        (['--no-shortcuts', '\\RR', '\\alpha'], '\\RR α'),
         (
             ['def\\Sigma_{01234}abc\\alpha_{567}ggg\\beta_{1234}lll "\\Sigma e_0 e^3"'],
             'defΣ₀₁₂₃₄abcα₅₆₇gggβ₁₂₃₄lll "Σ e₀ e³"',

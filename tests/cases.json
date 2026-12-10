@@ -123,7 +123,7 @@
   ["\\textbf{\\'a}", "𝐚\u0301"],
   ["f: \\NN \\to \\RR", "f: ℕ → ℝ"],
   ["\\ZZ \\QQ \\CC \\FF \\PP \\EE \\HH \\KK \\TT \\OO \\DD \\AA \\SS", "ℤ ℚ ℂ 𝔽 ℙ 𝔼 ℍ 𝕂 𝕋 𝕆 𝔻 Å ẞ"],
-  ["\\RP^n \\CP^1 \\F_q \\H \\K \\E \\A \\H{o}", "ℝℙⁿ ℂℙ¹ 𝔽_q ℍ 𝕂 𝔼 𝔸 ő"],
+  ["\\RP^n \\CP^1 \\KP^2 \\F_q \\H \\K \\E \\A \\H{o}", "ℝℙⁿ ℂℙ¹ 𝕂ℙ² 𝔽_q ℍ 𝕂 𝔼 𝔸 ő"],
   ["\\Reals \\reals \\real \\Complex \\cnums \\natnums", "ℝ ℝ ℝ ℂ ℂ ℕ"],
   ["\\alef \\alefsym \\empty \\exist \\isin \\plusmn \\sdot \\part \\ang \\sect \\bull \\Dagger \\weierp \\image \\thetasym", "ℵ ℵ ∅ ∃ ∈ ± ⋅ ∂ ∠ § • ‡ ℘ ℑ ϑ"],
   ["A \\sub B \\sube C \\supe D", "A ⊂ B ⊆ C ⊇ D"],
