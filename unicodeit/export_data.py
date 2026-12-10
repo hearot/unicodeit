@@ -2,7 +2,16 @@
 
 import sys
 
-from .data import ALPHABET_ALIASES, COMBININGMARKS, OPERATORS, REPLACEMENTS, SUBSUPERSCRIPTS
+from .data import (
+    ALPHABET_ALIASES,
+    BOLD_MARKS,
+    COMBININGMARKS,
+    DERIVATIVES,
+    OPERATORS,
+    REPLACEMENTS,
+    SUBSUPERSCRIPTS,
+    TEMPLATES,
+)
 
 
 def escape(text: str) -> str:
@@ -20,6 +29,9 @@ if __name__ == '__main__':
             ('subsuperscripts', SUBSUPERSCRIPTS, False),
             ('operators', OPERATORS, False),
             ('alphabetAliases', ALPHABET_ALIASES, False),
+            ('templates', TEMPLATES, False),
+            ('derivatives', DERIVATIVES, False),
+            ('boldMarks', BOLD_MARKS, False),
         ):
             f.write(f'\nexport const {name}: [string, string][] = [\n')
             for l, u in table:

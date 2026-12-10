@@ -11,10 +11,20 @@ bounded number of stack frames.
 """
 
 import re
+import string
 import unicodedata
 from dataclasses import dataclass, field
 
-from .data import ALPHABET_ALIASES, COMBININGMARKS, OPERATORS, REPLACEMENTS, SUBSUPERSCRIPTS
+from .data import (
+    ALPHABET_ALIASES,
+    BOLD_MARKS,
+    COMBININGMARKS,
+    DERIVATIVES,
+    OPERATORS,
+    REPLACEMENTS,
+    SUBSUPERSCRIPTS,
+    TEMPLATES,
+)
 
 COMMAND = re.compile(r'\\[A-Za-z]+')
 ACCENT = re.compile(r'\\[\'`^"~=.]')
@@ -23,6 +33,11 @@ BRACE = re.compile(r'\\.|[{}]', re.DOTALL)
 
 # How deep groups and arguments can be nested. What is deeper is left as it was typed.
 MAX_DEPTH = 50
+
+# How long an argument can be for a command to write it twice, like \ketbra{a}, and how
+# long the order of a derivative can be. Without a limit, nesting such commands would
+# double the length of the result at every level.
+MAX_REPEATED = 32
 
 SYMBOLS = dict(REPLACEMENTS + OPERATORS)
 MAX_KEY_LENGTH = max(len(latex) for latex in SYMBOLS)
@@ -66,6 +81,21 @@ SPACED_COMMANDS = {latex for latex, _ in OPERATORS} | {r'\operatorname', r'\pmod
 
 SCRIPT_COMMANDS = {r'\textsubscript': '_', r'\textsuperscript': '^'}
 
+# What a command makes of its arguments, by how many it is given.
+TEMPLATE_BODIES: dict[str, dict[int, str]] = {}
+for _latex, _body in TEMPLATES:
+    TEMPLATE_BODIES.setdefault(_latex, {})[max(map(int, re.findall(r'#(\d)', _body)))] = _body
+
+DERIVATIVE_SIGNS = dict(DERIVATIVES)
+BOLD_MARK_COMMANDS = dict(BOLD_MARKS)
+
+# Commands of the physics package that can be followed by a star, which changes nothing here.
+STARRED_COMMANDS = {r'\operatorname', r'\vb', r'\vectorbold', *BOLD_MARK_COMMANDS}
+
+# \bra{a}\ket{b} is written with one bar.
+BRAS = {r'\bra'}
+KETS = {r'\ket'}
+
 FRACTIONS = {r'\frac', r'\dfrac', r'\tfrac', r'\cfrac', r'\sfrac', r'\nicefrac'}
 FRACTION_SLASH = chr(0x2044)
 VULGAR_FRACTIONS = {
@@ -75,6 +105,7 @@ VULGAR_CHARS = {char: '/'.join(parts) for parts, char in VULGAR_FRACTIONS.items(
 
 MINUS = chr(0x2212)
 PARTIAL = chr(0x2202)
+DELTA = chr(0x03B4)
 ROOTS = {'': chr(0x221A), '2': chr(0x221A), '3': chr(0x221B), '4': chr(0x221C)}
 
 
@@ -100,8 +131,28 @@ ARGUMENT_COMMANDS = {
     *TEXT_COMMANDS,
     *SCRIPT_COMMANDS,
     *FRACTIONS,
+    *TEMPLATE_BODIES,
+    *DERIVATIVE_SIGNS,
+    *BOLD_MARK_COMMANDS,
     *(r'\sqrt', r'\pmod', r'\ce'),
 }
+
+# Short names for one letter of an alphabet, like \cL for \mathcal{L}, \bR for \mathbb{R}
+# and \fg for \mathfrak{g}. After \c and \b the letter is a capital: \cr and \bf are not letters.
+SHORTHANDS = (
+    (r'\cal', r'\mathcal', string.ascii_letters),
+    (r'\scr', r'\mathcal', string.ascii_letters),
+    (r'\bb', r'\mathbb', string.ascii_letters),
+    (r'\frak', r'\mathfrak', string.ascii_letters),
+    (r'\c', r'\mathcal', string.ascii_uppercase),
+    (r'\b', r'\mathbb', string.ascii_uppercase),
+    (r'\f', r'\mathfrak', string.ascii_letters),
+)
+for _prefix, _name, _letters in SHORTHANDS:
+    for _letter in _letters:
+        _latex = _prefix + _letter
+        if _letter in ALPHABETS[_name] and _latex not in ARGUMENT_COMMANDS and _latex != r'\fi':
+            SYMBOLS.setdefault(_latex, ALPHABETS[_name][_letter])
 
 
 def _simple_patterns() -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
@@ -117,7 +168,7 @@ def _simple_patterns() -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str
     return (
         re.compile(rf'[{MINUS}-]?[^\s{signs}-]+'),
         re.compile(
-            rf'{root}*(?:{number}|{char}){script}*(?:\(\))?|\(\){script}*|[d{PARTIAL}]{char}{script}*'
+            rf'{root}*(?:{number}|{char}){script}*(?:\(\))?|\(\){script}*|[d{PARTIAL}{DELTA}]{char}{script}*'
         ),
         re.compile(rf'{root}*(?:{number}|{char}{subscript}*|\(\))'),
     )
@@ -189,6 +240,8 @@ def _separate(previous: str, left: str, source: str, right: str) -> tuple[str, s
         left = f'({left})'
     if _is_fraction(source, right) and '/' in right and left[-1].isalnum():
         right = f'({right})'
+    if previous in BRAS and source in KETS and left[-1] == '|' and right[0] == '|':
+        right = right[1:]
 
     if (source in SPACED_COMMANDS and (left[-1].isalnum() or left[-1] in ')]')) or (
         previous in SPACED_COMMANDS and not is_script and right[0].isalnum()
@@ -198,7 +251,8 @@ def _separate(previous: str, left: str, source: str, right: str) -> tuple[str, s
 
 
 def _is_fraction(source: str, text: str) -> bool:
-    return (source in FRACTIONS or source == r'\sqrt') and not text.startswith('\\')
+    is_fraction = source in FRACTIONS or source in DERIVATIVE_SIGNS or source == r'\sqrt'
+    return is_fraction and not text.startswith('\\')
 
 
 def _is_number(text: str) -> bool:
@@ -271,10 +325,14 @@ def _convert_command(f: str, latex: str, i: int, context: _Context) -> tuple[str
         if end is None or context.depth >= MAX_DEPTH:
             return latex, i
         return _convert_formula(f[i + 1 : end], context.depth + 1), end + 1
+    if latex in TEMPLATE_BODIES:
+        return _convert_template(f, latex, i, context)
+    if latex in DERIVATIVE_SIGNS:
+        return _convert_derivative(f, latex, i, context)
     if latex not in ARGUMENT_COMMANDS:
         return latex, i
 
-    start = i + 1 if latex == r'\operatorname' and f.startswith('*', i) else i
+    start = i + 1 if latex in STARRED_COMMANDS and f.startswith('*', i) else i
     argument = _argument(f, start, context)
     if not argument:
         return latex, i
@@ -287,7 +345,75 @@ def _convert_command(f: str, latex: str, i: int, context: _Context) -> tuple[str
         return _to_script(content, SCRIPT_COMMANDS[latex]) or f'{latex}{{{content}}}', end
     if UNCONVERTED.search(content):
         return f'{latex}{{{content}}}', end
+    if latex in BOLD_MARK_COMMANDS:
+        bold = _to_alphabet(content, ALPHABETS[r'\mathbf'])
+        return _add_mark(bold, MARKS[BOLD_MARK_COMMANDS[latex]]), end
     return _to_alphabet(content, ALPHABETS[latex]), end
+
+
+def _convert_template(f: str, latex: str, i: int, context: _Context) -> tuple[str, int]:
+    """Convert the command `latex`, whose arguments start at `i`, to the text it stands for."""
+    bodies = TEMPLATE_BODIES[latex]
+    end = i + 1 if f.startswith('*', i) else i
+    arguments: list[str] = []
+    while len(arguments) < max(bodies):
+        # The arguments that the command can do without are in braces, right after the others.
+        if len(arguments) >= min(bodies) and not f.startswith('{', end):
+            break
+        argument = _argument(f, end, context)
+        if not argument:
+            break
+        arguments.append(argument[0])
+        end = argument[1]
+
+    body = bodies.get(len(arguments))
+    if body is None:
+        return latex, i
+    for number, content in enumerate(arguments, 1):
+        if body.count(f'#{number}') > 1 and len(content) > MAX_REPEATED:
+            return latex, i
+    return re.sub(r'#(\d)', lambda match: arguments[int(match[1]) - 1], body), end
+
+
+def _convert_derivative(f: str, latex: str, i: int, context: _Context) -> tuple[str, int]:
+    """Convert the derivative `latex`, whose arguments start at `i`, to a fraction.
+
+    The arguments are an order in brackets, what is derived and one or two variables.
+    Only the first variable is needed.
+    """
+    sign = DERIVATIVE_SIGNS[latex]
+    start = i + 1 if f.startswith('*', i) else i
+    order = ''
+    if f.startswith('[', start):
+        close = f.find(']', start, start + MAX_REPEATED + 2)
+        if close < 0:
+            return latex, i
+        order = _to_script(_replace(f[start + 1 : close], context.depth + 1).strip(), '^') or ''
+        if not order:
+            return latex, i
+        start = close + 1
+
+    arguments: list[str] = []
+    end = start
+    while len(arguments) < 3:
+        if arguments and not f.startswith('{', end):
+            break
+        argument = _argument(f, end, context)
+        if not argument:
+            break
+        arguments.append(_tidy(argument[0]))
+        end = argument[1]
+    if not arguments or not all(arguments):
+        return latex, i
+
+    variables = arguments[1:] or arguments
+    if len(variables) > 1:
+        order = order or SCRIPTS['^'][str(len(variables))]
+    over = sign + order + (_enclose(arguments[0], DENOMINATOR) if len(arguments) > 1 else '')
+    under = ''.join(sign + _enclose(variable, RADICAND) for variable in variables)
+    if len(variables) == 1:
+        under += order
+    return over + '/' + _enclose(under, DENOMINATOR), end
 
 
 def _argument(f: str, i: int, context: _Context) -> tuple[str, int] | None:

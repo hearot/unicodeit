@@ -6,7 +6,9 @@
 // The input is not trusted: whatever is in it, the conversion takes linear time and a
 // bounded number of stack frames.
 
-import { alphabetAliases, combiningmarks, operators, replacements, subsuperscripts } from './data.ts';
+import {
+    alphabetAliases, boldMarks, combiningmarks, derivatives, operators, replacements, subsuperscripts, templates,
+} from './data.ts';
 
 /** The result of a conversion and the index where to continue. */
 type Converted = [text: string, end: number];
@@ -42,6 +44,11 @@ const SURROGATE_PAIR = /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/;
 // How deep groups and arguments can be nested. What is deeper is left as it was typed.
 const MAX_DEPTH = 50;
 
+// How long an argument can be for a command to write it twice, like \ketbra{a}, and how
+// long the order of a derivative can be. Without a limit, nesting such commands would
+// double the length of the result at every level.
+const MAX_REPEATED = 32;
+
 const symbols = new Map([...replacements, ...operators]);
 const maxKeyLength = Math.max(...[...symbols.keys()].map(latex => latex.length));
 
@@ -56,7 +63,7 @@ const marks = new Map([
 
 // Marks that form a continuous line and therefore also go on spaces.
 const lineMarks = new Set(chars(0x0305, 0x0332, 0x0333, 0x0335, 0x0336));
-const [TIE, MINUS, PARTIAL, FRACTION_SLASH] = chars(0x0361, 0x2212, 0x2202, 0x2044);
+const [TIE, MINUS, PARTIAL, DELTA, FRACTION_SLASH] = chars(0x0361, 0x2212, 0x2202, 0x03B4, 0x2044);
 const dotless = new Map([[String.fromCodePoint(0x0131), 'i'], [String.fromCodePoint(0x0237), 'j']]);
 
 const scripts = new Map(['_', '^'].map(script => [script, new Map(
@@ -85,6 +92,20 @@ const spacedCommands = new Set([...operators.map(([latex]) => latex), '\\operato
 
 const scriptCommands = new Map([['\\textsubscript', '_'], ['\\textsuperscript', '^']]);
 
+/** What a command makes of its arguments, by how many it is given. */
+const templateBodies = new Map<string, Map<number, string>>();
+for (const [latex, body] of templates) {
+    const bodies = templateBodies.get(latex) ?? new Map<number, string>();
+    bodies.set(Math.max(...[...body.matchAll(/#(\d)/g)].map(match => Number(match[1]))), body);
+    templateBodies.set(latex, bodies);
+}
+
+const derivativeSigns = new Map(derivatives);
+const boldMarkCommands = new Map(boldMarks);
+
+// Commands of the physics package that can be followed by a star, which changes nothing here.
+const starredCommands = new Set(['\\operatorname', '\\vb', '\\vectorbold', ...boldMarkCommands.keys()]);
+
 const fractions = new Set(['frac', 'dfrac', 'tfrac', 'cfrac', 'sfrac', 'nicefrac'].map(name => `\\${name}`));
 const vulgarFractions = new Map(
     replacements
@@ -111,8 +132,31 @@ for (const [alias, name] of alphabetAliases) alphabets.set(alias, alphabets.get(
 
 const argumentCommands = new Set([
     ...marks.keys(), ...alphabets.keys(), ...textCommands, ...scriptCommands.keys(), ...fractions,
+    ...templateBodies.keys(), ...derivativeSigns.keys(), ...boldMarkCommands.keys(),
     '\\sqrt', '\\pmod', '\\ce',
 ]);
+
+// Short names for one letter of an alphabet, like \cL for \mathcal{L}, \bR for \mathbb{R}
+// and \fg for \mathfrak{g}. After \c and \b the letter is a capital: \cr and \bf are not letters.
+const UPPERCASE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const LETTERS = UPPERCASE + UPPERCASE.toLowerCase();
+for (const [prefix, name, letters] of [
+    ['\\cal', '\\mathcal', LETTERS],
+    ['\\scr', '\\mathcal', LETTERS],
+    ['\\bb', '\\mathbb', LETTERS],
+    ['\\frak', '\\mathfrak', LETTERS],
+    ['\\c', '\\mathcal', UPPERCASE],
+    ['\\b', '\\mathbb', UPPERCASE],
+    ['\\f', '\\mathfrak', LETTERS],
+]) {
+    for (const letter of letters) {
+        const latex = prefix + letter;
+        const char = alphabets.get(name)!.get(letter);
+        if (char !== undefined && !argumentCommands.has(latex) && latex !== '\\fi' && !symbols.has(latex)) {
+            symbols.set(latex, char);
+        }
+    }
+}
 
 /** What needs no parentheses as a numerator, denominator and radicand. */
 const [NUMERATOR, DENOMINATOR, RADICAND] = (() => {
@@ -125,7 +169,7 @@ const [NUMERATOR, DENOMINATOR, RADICAND] = (() => {
     const root = `[${[...roots.values()].join('')}]`;
     return [
         `[${MINUS}\\-]?[^\\s${signs}\\-]+`,
-        `${root}*(?:${number}|${char})${script}*(?:\\(\\))?|\\(\\)${script}*|[d${PARTIAL}]${char}${script}*`,
+        `${root}*(?:${number}|${char})${script}*(?:\\(\\))?|\\(\\)${script}*|[d${PARTIAL}${DELTA}]${char}${script}*`,
         `${root}*(?:${number}|${char}${subscript}*|\\(\\))`,
     ].map(pattern => new RegExp(`^(?:${pattern})$`, 'u'));
 })();
@@ -220,6 +264,10 @@ function separate(previous: string, left: string, source: string, right: string)
     if (isFraction(source, right) && right.includes('/') && endsAlphanumeric(left)) {
         right = `(${right})`;
     }
+    // \bra{a}\ket{b} is written with one bar.
+    if (previous === '\\bra' && source === '\\ket' && left.endsWith('|') && right.startsWith('|')) {
+        right = right.slice(1);
+    }
 
     if ((spacedCommands.has(source) && (endsAlphanumeric(left) || left.endsWith(')') || left.endsWith(']')))
         || (spacedCommands.has(previous) && !isScript && ALPHANUMERIC.test(right))) {
@@ -230,7 +278,7 @@ function separate(previous: string, left: string, source: string, right: string)
 
 
 function isFraction(source: string, text: string): boolean {
-    return (fractions.has(source) || source === '\\sqrt') && !text.startsWith('\\');
+    return (fractions.has(source) || derivativeSigns.has(source) || source === '\\sqrt') && !text.startsWith('\\');
 }
 
 
@@ -303,9 +351,11 @@ function convertCommand(f: string, latex: string, i: number, context: Context): 
         if (end === undefined || context.depth >= MAX_DEPTH) return [latex, i];
         return [convertFormula(f.slice(i + 1, end), context.depth + 1), end + 1];
     }
+    if (templateBodies.has(latex)) return convertTemplate(f, latex, i, context);
+    if (derivativeSigns.has(latex)) return convertDerivative(f, latex, i, context);
     if (!argumentCommands.has(latex)) return [latex, i];
 
-    const start = latex === '\\operatorname' && f[i] === '*' ? i + 1 : i;
+    const start = starredCommands.has(latex) && f[i] === '*' ? i + 1 : i;
     const argument = convertArgument(f, start, context);
     if (!argument) return [latex, i];
     const [content, end] = argument;
@@ -315,7 +365,73 @@ function convertCommand(f: string, latex: string, i: number, context: Context): 
     const script = scriptCommands.get(latex);
     if (script) return [toScript(content, script) ?? unconverted, end];
     if (UNCONVERTED.test(content)) return [unconverted, end];
+    const mark = boldMarkCommands.get(latex);
+    if (mark) return [addMark(toAlphabet(content, alphabets.get('\\mathbf')!), marks.get(mark)!), end];
     return [toAlphabet(content, alphabets.get(latex)!), end];
+}
+
+
+/** Convert the command `latex`, whose arguments start at `i`, to the text it stands for. */
+function convertTemplate(f: string, latex: string, i: number, context: Context): Converted {
+    const bodies = templateBodies.get(latex)!;
+    const [least, most] = [Math.min(...bodies.keys()), Math.max(...bodies.keys())];
+    let end = f[i] === '*' ? i + 1 : i;
+    const contents: string[] = [];
+    while (contents.length < most) {
+        // The arguments that the command can do without are in braces, right after the others.
+        if (contents.length >= least && f[end] !== '{') break;
+        const argument = convertArgument(f, end, context);
+        if (!argument) break;
+        contents.push(argument[0]);
+        end = argument[1];
+    }
+
+    const body = bodies.get(contents.length);
+    if (body === undefined) return [latex, i];
+    for (const [index, content] of contents.entries()) {
+        if (body.split(`#${index + 1}`).length > 2 && [...content].length > MAX_REPEATED) return [latex, i];
+    }
+    return [body.replace(/#(\d)/g, (_, number: string) => contents[Number(number) - 1]), end];
+}
+
+
+/**
+ * Convert the derivative `latex`, whose arguments start at `i`, to a fraction.
+ *
+ * The arguments are an order in brackets, what is derived and one or two variables.
+ * Only the first variable is needed.
+ */
+function convertDerivative(f: string, latex: string, i: number, context: Context): Converted {
+    const sign = derivativeSigns.get(latex)!;
+    let start = f[i] === '*' ? i + 1 : i;
+    let order = '';
+    if (f[start] === '[') {
+        // twice as far as in Python: a character can be two UTF-16 code units long
+        const close = f.slice(start, start + 2 * MAX_REPEATED + 2).indexOf(']');
+        const inner = f.slice(start + 1, start + close);
+        if (close < 0 || [...inner].length > MAX_REPEATED) return [latex, i];
+        order = toScript(convert(inner, context.depth + 1).trim(), '^') ?? '';
+        if (!order) return [latex, i];
+        start += close + 1;
+    }
+
+    const contents: string[] = [];
+    let end = start;
+    while (contents.length < 3) {
+        if (contents.length > 0 && f[end] !== '{') break;
+        const argument = convertArgument(f, end, context);
+        if (!argument) break;
+        contents.push(tidy(argument[0]));
+        end = argument[1];
+    }
+    if (contents.length === 0 || contents.includes('')) return [latex, i];
+
+    const variables = contents.length > 1 ? contents.slice(1) : contents;
+    if (variables.length > 1) order ||= scripts.get('^')!.get(String(variables.length))!;
+    const over = sign + order + (contents.length > 1 ? enclose(contents[0], DENOMINATOR) : '');
+    let under = variables.map(variable => sign + enclose(variable, RADICAND)).join('');
+    if (variables.length === 1) under += order;
+    return [`${over}/${enclose(under, DENOMINATOR)}`, end];
 }
 
 

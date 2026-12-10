@@ -22,5 +22,13 @@
   ["many hyphens in a compound", [["a-", 50000], ["a", 1]], false],
   ["many hyphens after a long word", [["a", 20000], [" -", 20000]], false],
   ["many parentheses in a fraction", [["\\frac{", 1], ["(", 20000], ["x", 1], [")", 20000], ["}{y}", 1]], false],
-  ["long formula", [["\\ce{", 1], ["H2O + ", 20000], ["}", 1]], false]
+  ["long formula", [["\\ce{", 1], ["H2O + ", 20000], ["}", 1]], false],
+  ["nested commands that write their argument twice", [["\\ketbra{", 60], ["a", 1], ["}", 60]], false],
+  ["nested commands that write their second argument twice", [["\\expval{A}{", 60], ["a", 1], ["}", 60]], false],
+  ["nested commands that stand for a text", [["\\abs{", 5000], ["}", 5000]], false],
+  ["nested derivatives", [["\\dv{f}{", 60], ["x", 1], ["}", 60]], false],
+  ["nested orders of a derivative", [["\\dv[", 5000], ["]", 5000]], true],
+  ["chain of commands that stand for a text", [["\\abs", 20000]], true],
+  ["chain of derivatives", [["\\dv", 20000]], true],
+  ["unclosed orders of a derivative", [["\\dv[", 20000], ["]", 1]], true]
 ]

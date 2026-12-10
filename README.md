@@ -44,6 +44,23 @@ Formulas, text and chemistry:
 | `perch\'e, 3--5` | perché, 3–5 |
 | `\ce{SO4^2- + Ba^2+ -> BaSO4 v}` | SO₄²⁻ + Ba²⁺ → BaSO₄ ↓ |
 
+Shortcuts that many preambles define, and the commands of the `physics` package:
+
+| LaTeX | Unicode |
+|---|---|
+| `f: \NN \to \RR`, `\SL_2(\ZZ)`, `\CP^1` | f: ℕ → ℝ, SL₂(ℤ), ℂℙ¹ |
+| `\cL`, `\bR`, `\fg`, `\calM`, `\bbZ`, `\frakm` | ℒ, ℝ, 𝔤, ℳ, ℤ, 𝔪 |
+| `\eps`, `A \sm B`, `A\inv`, `x \defeq y` | ε, A ∖ B, A⁻¹, x ≔ y |
+| `\abs{x}`, `\norm{v}`, `\floor{x}`, `\set{x \mid x > 0}` | \|x\|, ‖v‖, ⌊x⌋, {x ∣ x > 0} |
+| `\bra{\psi}\ket{\phi}`, `\mel{a}{H}{b}`, `\comm{A}{B}` | ⟨ψ\|ϕ⟩, ⟨a\|H\|b⟩, [A, B] |
+| `\dv{f}{x}`, `\pdv[2]{u}{t}`, `\pdv{f}{x}{y}` | df/dx, ∂²u/∂t², ∂²f/(∂x∂y) |
+| `\curl \vb{B}`, `\laplacian \phi`, `\va{r}` | ∇× 𝐁, ∇² ϕ, 𝐫⃗ |
+| `\Hom(A, B)`, `\tr A`, `\argmax_x f` | Hom(A, B), tr A, arg maxₓ f |
+| `A \sube B`, `\rArr`, `\Reals` | A ⊆ B, ⇒, ℝ |
+
+The names of such shortcuts are not standard, so the most common meaning is taken: `\PP` is ℙ
+and `\bR` is ℝ. `\AA` and `\SS` keep their meaning in LaTeX, Å and ẞ.
+
 A hyphen becomes a minus sign in `a-b`, but not in a word like `e-mail`: one of its
 parts needs at least three letters.
 
@@ -125,31 +142,6 @@ console.log(replace('\\alpha'));
 `replace` can be given text that is not trusted, like the messages a bot receives. It takes time in
 proportion to the length of the text, whatever is in it, and it does not fail on deep nesting: what
 is nested more than 50 levels deep is left as it was typed.
-
-
-## 🍎 Mac Automator
-
-Create your own Automator Workflow:
-
-* Install the command with `uv tool install` or `pipx install` as shown above.
-  `which unicodeit` tells where it is.
-* Create a new "Quick Action" (might also be labeled as "Service").
-* At the top, leave the defaults: "Service receives *selected text* in *any application*"
-* Select the checkmark "output replaces selected text".
-* Add the action "Run Shell Script".
-* From dropdown, select to "pass in: as arguments".
-* The command is `"$HOME/.local/bin/unicodeit" "$1"`, with the path from the first step.
-* It should look something like this, with that command in place of the one in the picture:
-
-![automator script](docs/automator.png)
-
-To set a keyboard shortcut, go to `System Settings` → `Keyboard` → `Keyboard Shortcuts…` →
-`Services` → `Text` → `UnicodeItAction`.
-Choose a keyboard shortcut like `Command+Option+Shift U`.
-
-Now you are all set to use your new keyboard shortcut in many apps, like here in Keynote:
-
-![keynote_demo](docs/unicodeit_demo.gif)
 
 
 ## 🛠️ Development

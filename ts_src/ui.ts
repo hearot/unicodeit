@@ -1,4 +1,4 @@
-import { combiningmarks, operators, replacements } from './data.ts';
+import { combiningmarks, derivatives, operators, replacements, templates } from './data.ts';
 import { replace } from './replace.ts';
 
 const MAX_SUGGESTIONS = 15;
@@ -11,6 +11,11 @@ const list = document.querySelector<HTMLUListElement>('#suggestions')!;
 
 const commands = [...new Map([
   ...combiningmarks.map(([latex, char]): [string, string] => [`${latex}{}`, `◌${char}`]),
+  ...templates.map(([latex, text]): [string, string] => [
+    `${latex}${'{}'.repeat(Math.max(...text.match(/#\d/g)!.map(argument => Number(argument[1]))))}`,
+    text.replace(/#\d/g, '◌'),
+  ]),
+  ...derivatives.map(([latex, sign]): [string, string] => [`${latex}{}{}`, `${sign}/${sign}`]),
   ...replacements,
   ...operators,
   ['\\ce{}', 'H₂O'],
