@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "unicodeit"
+dynamic = ["version"]
+description = "Converts LaTeX tags to unicode"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "LICENSE.LPPL"]
+authors = [
+    { name = "Sven Kreiss", email = "research@svenkreiss.com" },
+    { name = "Kyle Cranmer", email = "kyle.cranmer@nyu.edu" },
+]
+keywords = ["latex", "unicode", "math", "symbols"]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Text Processing :: Markup :: LaTeX",
+    "Typing :: Typed",
+]
+
+[project.scripts]
+unicodeit = "unicodeit.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/hearot/unicodeit"
+Upstream = "https://github.com/svenkreiss/unicodeit"
+
+[dependency-groups]
+dev = ["mypy", "pytest", "ruff"]
+
+[tool.hatch.version]
+path = "unicodeit/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["unicodeit"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/unicodeit", "/tests", "/ts_src/data.ts", "/package.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["B", "C4", "E", "F", "I", "PT", "RUF", "SIM", "UP", "W"]
+ignore = [
+    "E741",  # ambiguous variable name: l for latex, u for unicode
+    "RUF001",  # ambiguous unicode characters are what this package is about
+]
+
+[tool.ruff.lint.per-file-ignores]
+"unicodeit/data.py" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "single"
+exclude = ["unicodeit/data.py", "tests/test_v06symbols.py"]
+
+[tool.mypy]
+strict = true
+files = ["unicodeit"]

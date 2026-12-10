@@ -1,75 +1,135 @@
-import {replacements} from './data';
-import {replace} from './replace';
+import { combiningmarks, operators, replacements } from './data.ts';
+import { replace } from './replace.ts';
 
-const latexInput = $('#latexInput');
-const unicodeOutput = $('#unicodeOutput');
-const permaLink = $('.permalink');
+const MAX_SUGGESTIONS = 15;
+
+const latexInput = document.querySelector<HTMLInputElement>('#latexInput')!;
+const unicodeOutput = document.querySelector<HTMLInputElement>('#unicodeOutput')!;
+const permalink = document.querySelector<HTMLAnchorElement>('#permalink')!;
+const list = document.querySelector<HTMLUListElement>('#suggestions')!;
+
+const commands = [...new Map([
+  ...combiningmarks.map(([latex, char]): [string, string] => [`${latex}{}`, `◌${char}`]),
+  ...replacements,
+  ...operators,
+  ['\\ce{}', 'H₂O'],
+  ['\\frac{}{}', 'a/b'],
+  ['\\sqrt{}', '√'],
+])]
+  .filter(([latex, char]) => /^\\[A-Za-z]/.test(latex) && char !== '')
+  .sort(([a], [b]) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || a.length - b.length);
+
+let selected = -1;
 
 
-// copy replacements and sort case insensitive
-let listOfReplacements = replacements
-  .map(function(r) { return { value: r[0], unicode: r[1] }; })
-  .sort(function(a, b) { return a.value.toLowerCase().localeCompare(b.value.toLowerCase()); });
-
-// reorder such that when just typing '\' suggestions starting with '\a' appear
-const indexOfFirstA = listOfReplacements
-  .map(function(r) { return r.value.slice(0, 2).toLowerCase(); })
-  .indexOf('\\a');
-listOfReplacements = listOfReplacements.slice(indexOfFirstA).concat(listOfReplacements.slice(0, indexOfFirstA));
+function convert() {
+  unicodeOutput.value = replace(latexInput.value);
+  permalink.href = `?${encodeURIComponent(latexInput.value)}`;
+}
 
 
-// Bloodhound: the source (dataset) for typeahead
-const mySource = new Bloodhound({
-  datumTokenizer: function(d) { return Bloodhound.tokenizers.whitespace(d.value); },
-  queryTokenizer: function(d) { const i = d.lastIndexOf('\\'); const r = [d.substr(0, i), d.substr(i)]; console.log(r); return r; },
-  local: listOfReplacements,
+/** Where the command in front of the cursor starts and what has been typed of it. */
+function typedCommand() {
+  const cursor = latexInput.selectionStart ?? latexInput.value.length;
+  const match = /\\[^\\\s]*$/.exec(latexInput.value.slice(0, cursor));
+  return match && { start: match.index, cursor, text: match[0] };
+}
+
+
+function hideSuggestions() {
+  list.hidden = true;
+  latexInput.ariaExpanded = 'false';
+  latexInput.removeAttribute('aria-activedescendant');
+}
+
+
+function select(index: number) {
+  const options = [...list.children];
+  selected = (index + options.length) % options.length;
+  options.forEach((option, i) => {
+    option.ariaSelected = String(i === selected);
+  });
+  options[selected].scrollIntoView({ block: 'nearest' });
+  latexInput.setAttribute('aria-activedescendant', options[selected].id);
+}
+
+
+function accept(latex: string) {
+  const typed = typedCommand();
+  if (typed) {
+    latexInput.setRangeText(latex, typed.start, typed.cursor, 'end');
+    if (latex.endsWith('{}')) {  // put the cursor between the braces
+      const cursor = typed.start + latex.indexOf('{}') + 1;
+      latexInput.setSelectionRange(cursor, cursor);
+    }
+  }
+  latexInput.focus();
+  hideSuggestions();
+  convert();
+}
+
+
+function suggest() {
+  const typed = typedCommand();
+  const matches = typed ? commands.filter(([latex]) => latex.startsWith(typed.text)).slice(0, MAX_SUGGESTIONS) : [];
+  if (matches.length === 0 || (matches.length === 1 && matches[0][0] === typed?.text)) {
+    hideSuggestions();
+    return;
+  }
+
+  list.replaceChildren(...matches.map(([latex, char], i) => {
+    const option = document.createElement('li');
+    option.id = `suggestion${i}`;
+    option.role = 'option';
+    option.dataset.latex = latex;
+    const symbol = document.createElement('span');
+    symbol.textContent = char;
+    option.append(symbol, latex);
+    return option;
+  }));
+  list.hidden = false;
+  latexInput.ariaExpanded = 'true';
+  latexInput.removeAttribute('aria-activedescendant');
+  selected = -1;
+}
+
+
+latexInput.addEventListener('input', () => {
+  convert();
+  suggest();
 });
-mySource.initialize();
 
-// apply typeahead to input text field
-latexInput.typeahead({
-  hint: false,
-  highlight: true,
-  minLength: 0,
-}, {
-  display: 'value',
-  source: mySource.ttAdapter(),
-  limit: 15,
-  templates: {
-    suggestion: function(datum: {unicode:string, value:string}) {
-      return '<div><span style="display:inline-block;width:3em;">'+datum.unicode+'</span><strong>'+datum.value+'</strong></div>';
-    },
-  },
+latexInput.addEventListener('keydown', event => {
+  if (list.hidden) return;
+  if (event.key === 'ArrowDown') select(selected + 1);
+  else if (event.key === 'ArrowUp') select(selected < 0 ? -1 : selected - 1);
+  else if (event.key === 'Escape') hideSuggestions();
+  else if (event.key === 'Enter' && selected >= 0) {
+    accept((list.children[selected] as HTMLElement).dataset.latex!);
+  } else return;
+  event.preventDefault();
 });
 
+latexInput.addEventListener('blur', hideSuggestions);
 
-latexInput.on('typeahead:selected', function (object, datum) {
-  $('input#unicodeOutput').val(datum.unicode);
-});
-// $('.tt-query').css('background-color','#fff');
-latexInput.focus();
-
-
-// click handler for LaTeX examples
-$('.latexExample').on('click', function() {
-  latexInput
-    .typeahead('val', $(this).html())
-    .trigger('change')
-    .focus();
+// before the input loses the focus
+list.addEventListener('mousedown', event => {
+  event.preventDefault();
+  const option = (event.target as Element).closest<HTMLElement>('li');
+  if (option) accept(option.dataset.latex!);
 });
 
-// generate unicode output and permalink
-latexInput.on('keyup change', function() {
-  const input = <string>$(this).val();
-  unicodeOutput.val(replace(input));
-  permaLink.attr('href', 'https://www.unicodeit.net/?'+encodeURIComponent(input));
-});
+document.querySelector('form')!.addEventListener('submit', event => event.preventDefault());
 
+for (const example of document.querySelectorAll('.example')) {
+  example.addEventListener('click', () => {
+    latexInput.value = example.textContent ?? '';
+    latexInput.focus();
+    convert();
+  });
+}
 
 if (location.search) {
-  const latex = decodeURIComponent(location.search.slice(1));
-  latexInput
-    .typeahead('val', latex)
-    .trigger('change')
-    .focus();
+  latexInput.value = decodeURIComponent(location.search.slice(1));
+  convert();
 }

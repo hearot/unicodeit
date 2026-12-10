@@ -1,11 +1,8 @@
-import subprocess
-import sys
+import unicodedata
 
 import pytest
 
-
-PYTHON = 'python3' if sys.platform != 'win32' else 'python'
-
+import unicodeit
 
 SYMBOLS_V06 = [
     (r'\textfractionsolidus', '\u2044'),
@@ -79,7 +76,7 @@ SYMBOLS_V06 = [
     (r'\looparrowleft', '\u21AB'),
     (r'\textbrokenbar', '\u00A6'),
     (r'\hookleftarrow', '\u21A9'),
-    (r'\smallsetminus', '\uFE68'),
+    (r'\smallsetminus', '\u2216'),
     (r'\dashleftarrow', '\u21E0'),
     (r'\guillemotleft', '\u00AB'),
     (r'\leftharpoonup', '\u21BC'),
@@ -91,7 +88,7 @@ SYMBOLS_V06 = [
     (r'\mathsterling', '\u00A3'),
     (r'\textcurrency', '\u00A4'),
     (r'\triangledown', '\u25BF'),
-    (r'\blacklozenge', '\uE80B'),
+    (r'\blacklozenge', '\u29EB'),
     (r'\sfrac{5}{6}', '\u215A'),
     (r'\preccurlyeq', '\u227C'),
     (r'\Rrightarrow', '\u21DB'),
@@ -111,7 +108,7 @@ SYMBOLS_V06 = [
     (r'\hphantom{0}', '\u2007'),
     (r'\sfrac{1}{6}', '\u2159'),
     (r'\curlyeqsucc', '\u22DF'),
-    (r'\blacksquare', '\u25AA'),
+    (r'\blacksquare', '\u25A0'),
     (r'\hphantom{,}', '\u2008'),
     (r'\curlyeqprec', '\u22DE'),
     (r'\sfrac{1}{8}', '\u215B'),
@@ -121,7 +118,7 @@ SYMBOLS_V06 = [
     (r'\updownarrow', '\u2195'),
     (r'\backepsilon', '\u220D'),
     (r'\circleddash', '\u229D'),
-    (r'\eqslantless', '\u22DC'),
+    (r'\eqslantless', '\u2A95'),
     (r'\sfrac{3}{4}', '\u00BE'),
     (r'\sfrac{5}{8}', '\u215D'),
     (r'\hspace{1pt}', '\u200A'),
@@ -134,18 +131,18 @@ SYMBOLS_V06 = [
     (r'\mathcal{B}', '\u212C'),
     (r'\textrecipe', '\u211E'),
     (r'\nsubseteqq', '\u2288'),
-    (r'\subsetneqq', '\u228A'),
-    (r'\mathcal{I}', '\u2111'),
+    (r'\subsetneqq', '\u2ACB'),
+    (r'\mathcal{I}', '\u2110'),
     (r'\upuparrows', '\u21C8'),
     (r'\mathcal{e}', '\u212F'),
     (r'\mathcal{L}', '\u2112'),
     (r'\nleftarrow', '\u219A'),
     (r'\mathcal{H}', '\u210B'),
     (r'\mathcal{E}', '\u2130'),
-    (r'\eqslantgtr', '\u22DD'),
+    (r'\eqslantgtr', '\u2A96'),
     (r'\curlywedge', '\u22CF'),
     (r'\varepsilon', '\u03B5'),
-    (r'\supsetneqq', '\u228B'),
+    (r'\supsetneqq', '\u2ACC'),
     (r'\rightarrow', '\u2192'),
     (r'\mathcal{R}', '\u211B'),
     (r'\sqsubseteq', '\u2291'),
@@ -153,8 +150,8 @@ SYMBOLS_V06 = [
     (r'\sqsupseteq', '\u2292'),
     (r'\complement', '\u2201'),
     (r'\Rightarrow', '\u21D2'),
-    (r'\gtreqqless', '\u22DB'),
-    (r'\lesseqqgtr', '\u22DA'),
+    (r'\gtreqqless', '\u2A8C'),
+    (r'\lesseqqgtr', '\u2A8B'),
     (r'\circledast', '\u229B'),
     (r'\nLeftarrow', '\u21CD'),
     (r'\Lleftarrow', '\u21DA'),
@@ -166,39 +163,39 @@ SYMBOLS_V06 = [
     (r'\nleqslant', '\u2270'),
     (r'\mathbb{Q}', '\u211A'),
     (r'\mathbb{Z}', '\u2124'),
-    (r'\llbracket', '\u301A'),
+    (r'\llbracket', '\u27E6'),
     (r'\mathbb{H}', '\u210D'),
     (r'\spadesuit', '\u2660'),
     (r'\mathit{o}', '\U0001d45c'),
     (r'\mathbb{P}', '\u2119'),
-    (r'\rrbracket', '\u301B'),
-    (r'\supseteqq', '\u2287'),
+    (r'\rrbracket', '\u27E7'),
+    (r'\supseteqq', '\u2AC6'),
     (r'\copyright', '\u00A9'),
     (r'\textsc{k}', '\u0138'),
     (r'\gtreqless', '\u22DB'),
-    (r'\mathbb{j}', '\u2149'),
+    (r'\mathbb{j}', '\U0001d55b'),
     (r'\pitchfork', '\u22D4'),
     (r'\estimated', '\u212E'),
     (r'\ngeqslant', '\u2271'),
-    (r'\mathbb{e}', '\u2147'),
+    (r'\mathbb{e}', '\U0001d556'),
     (r'\therefore', '\u2234'),
     (r'\triangleq', '\u225C'),
     (r'\varpropto', '\u221D'),
     (r'\subsetneq', '\u228A'),
     (r'\heartsuit', '\u2665'),
-    (r'\mathbb{d}', '\u2146'),
+    (r'\mathbb{d}', '\U0001d555'),
     (r'\lvertneqq', '\u2268'),
     (r'\checkmark', '\u2713'),
     (r'\nparallel', '\u2226'),
     (r'\mathbb{R}', '\u211D'),
     (r'\lesseqgtr', '\u22DA'),
     (r'\downarrow', '\u2193'),
-    (r'\mathbb{D}', '\u2145'),
-    (r'\mathbb{i}', '\u2148'),
+    (r'\mathbb{D}', '\U0001d53b'),
+    (r'\mathbb{i}', '\U0001d55a'),
     (r'\backsimeq', '\u22CD'),
     (r'\mathbb{N}', '\u2115'),
     (r'\Downarrow', '\u21D3'),
-    (r'\subseteqq', '\u2286'),
+    (r'\subseteqq', '\u2AC5'),
     (r'\setminus', '\u2216'),
     (r'\succnsim', '\u22E9'),
     (r'\doteqdot', '\u2251'),
@@ -262,7 +259,7 @@ SYMBOLS_V06 = [
     (r'\sqrt[4]', '\u221C'),
     (r'\between', '\u226C'),
     (r'\sqangle', '\u221F'),
-    (r'\digamma', '\u03DC'),
+    (r'\digamma', '\u03DD'),
     (r'\uparrow', '\u2191'),
     (r'\nwarrow', '\u2196'),
     (r'\precsim', '\u227E'),
@@ -283,7 +280,7 @@ SYMBOLS_V06 = [
     (r'\otimes', '\u2297'),
     (r'\degree', '\u00B0'),
     (r'\gtrdot', '\u22D7'),
-    (r'\preceq', '\u227C'),
+    (r'\preceq', '\u2AAF'),
     (r'\Lambda', '\u039B'),
     (r'\lambda', '\u03BB'),
     (r'\cprime', '\u044C'),
@@ -304,9 +301,9 @@ SYMBOLS_V06 = [
     (r'\gtrsim', '\u2273'),
     (r'\mapsto', '\u21A6'),
     (r'\daleth', '\u2138'),
-    (r'\square', '\u25A0'),
+    (r'\square', '\u25A1'),
     (r'\nVDash', '\u22AF'),
-    (r'\rangle', '\u3009'),
+    (r'\rangle', '\u27E9'),
     (r'\tstrok', '\u0167'),
     (r'\oslash', '\u2298'),
     (r'\ltimes', '\u22C9'),
@@ -320,7 +317,7 @@ SYMBOLS_V06 = [
     (r'\forall', '\u2200'),
     (r'\nVdash', '\u22AE'),
     (r'\Supset', '\u22D1'),
-    (r'\langle', '\u3008'),
+    (r'\langle', '\u27E8'),
     (r'\ominus', '\u2296'),
     (r'\rfloor', '\u230B'),
     (r'\circeq', '\u2257'),
@@ -334,7 +331,7 @@ SYMBOLS_V06 = [
     (r'\approx', '\u2248'),
     (r'\dagger', '\u2020'),
     (r'\boxdot', '\u22A1'),
-    (r'\succeq', '\u227D'),
+    (r'\succeq', '\u2AB0'),
     (r'\bowtie', '\u22C8'),
     (r'\subset', '\u2282'),
     (r'\Sigma', '\u03A3'),
@@ -398,7 +395,7 @@ SYMBOLS_V06 = [
     (r'\happy', '\u32E1'),
     (r'\varpi', '\u03D6'),
     (r'\boxr', '\u2514'),
-    (r'\smile', '\u263A'),
+    (r'\smile', '\u2323'),
     (r'\boxul', '\u2518'),
     (r'\simeq', '\u2243'),
     (r'\boxuR', '\u2558'),
@@ -441,7 +438,7 @@ SYMBOLS_V06 = [
     (r'\"{y}', '\u00FF'),
     (r'\"{O}', '\u00D6'),
     (r'\'{Y}', '\u00DD'),
-    (r'\u{u}', '\u045E'),
+    (r'\u{u}', '\u016D'),
     (r'\u{G}', '\u011E'),
     (r'\.{E}', '\u0116'),
     (r'\.{z}', '\u017C'),
@@ -453,7 +450,7 @@ SYMBOLS_V06 = [
     (r'\cong', '\u2245'),
     (r'\.{e}', '\u0117'),
     (r'\'{L}', '\u0139'),
-    (r'\star', '\u002A'),
+    (r'\star', '\u22c6'),
     (r'\.{Z}', '\u017B'),
     (r'\'{e}', '\u00E9'),
     (r'\geqq', '\u2267'),
@@ -473,7 +470,7 @@ SYMBOLS_V06 = [
     (r'\beth', '\u2136'),
     (r'\'{E}', '\u00C9'),
     (r'\~{n}', '\u00F1'),
-    (r'\u{i}', '\u0439'),
+    (r'\u{i}', '\u012D'),
     (r'\c{S}', '\u015E'),
     (r'\c{N}', '\u0145'),
     (r'\H{u}', '\u0171'),
@@ -521,10 +518,10 @@ SYMBOLS_V06 = [
     (r'\.{g}', '\u0121'),
     (r'\'{N}', '\u0143'),
     (r'\odot', '\u2299'),
-    (r'\`{e}', '\u044D'),
+    (r'\`{e}', '\u00E8'),
     (r'\c{T}', '\u0162'),
     (r'\v{d}', '\u010F'),
-    (r'\"{e}', '\u0451'),
+    (r'\"{e}', '\u00EB'),
     (r'\'{I}', '\u00CD'),
     (r'\v{R}', '\u0158'),
     (r'\k{a}', '\u0105'),
@@ -536,7 +533,7 @@ SYMBOLS_V06 = [
     (r'\.{C}', '\u010A'),
     (r'\zeta', '\u03B6'),
     (r'\~{u}', '\u0169'),
-    (r'\`{E}', '\u042D'),
+    (r'\`{E}', '\u00C8'),
     (r'\~{a}', '\u00E3'),
     (r'\c{t}', '\u0163'),
     (r'\={o}', '\u014D'),
@@ -546,11 +543,11 @@ SYMBOLS_V06 = [
     (r'\~{U}', '\u0168'),
     (r'\k{A}', '\u0104'),
     (r'\"{a}', '\u00E4'),
-    (r'\u{U}', '\u040E'),
+    (r'\u{U}', '\u016C'),
     (r'\iota', '\u03B9'),
     (r'\={O}', '\u014C'),
     (r'\c{C}', '\u00C7'),
-    (r'\gneq', '\u2269'),
+    (r'\gneq', '\u2A88'),
     (r'\'{c}', '\u0107'),
     (r'\boxH', '\u2550'),
     (r'\hbar', '\u210F'),
@@ -569,8 +566,8 @@ SYMBOLS_V06 = [
     (r'\'{o}', '\u00F3'),
     (r'\c{G}', '\u0122'),
     (r'\v{C}', '\u010C'),
-    (r'\lneq', '\u2268'),
-    (r'\"{E}', '\u0401'),
+    (r'\lneq', '\u2A87'),
+    (r'\"{E}', '\u00CB'),
     (r'\={a}', '\u0101'),
     (r'\c{l}', '\u013C'),
     (r'\'{a}', '\u00E1'),
@@ -579,7 +576,7 @@ SYMBOLS_V06 = [
     (r'\u{g}', '\u011F'),
     (r'\'{O}', '\u00D3'),
     (r'\'{g}', '\u01F5'),
-    (r'\u{I}', '\u0419'),
+    (r'\u{I}', '\u012C'),
     (r'\c{L}', '\u013B'),
     (r'\k{E}', '\u0118'),
     (r'\.{I}', '\u0130'),
@@ -607,14 +604,14 @@ SYMBOLS_V06 = [
     (r'\chi', '\u03C7'),
     (r'\c{}', '\u00B8'),
     (r'\Phi', '\u03A6'),
-    (r'\ast', '\u002A'),
+    (r'\ast', '\u2217'),
     (r'\ell', '\u2113'),
     (r'\top', '\u22A4'),
     (r'\lll', '\u22D8'),
     (r'\tau', '\u03C4'),
     (r'\Cap', '\u22D2'),
     (r'\sad', '\u2639'),
-    (r'\iff', '\u21D4'),
+    (r'\iff', '\u27fa'),
     (r'\eta', '\u03B7'),
     (r'\eth', '\u00F0'),
     (r'\d{}', '\u0323'),
@@ -640,10 +637,10 @@ SYMBOLS_V06 = [
     (r'\DH', '\u00D0'),
     (r'\ll', '\u226A'),
     (r'\ng', '\u014B'),
-    (r'\'G', '\u0403'),
+    (r'\'G', '\u01F4'),
     (r'\wr', '\u2240'),
     (r'\wp', '\u2118'),
-    (r'\=I', '\u0406'),
+    (r'\=I', '\u012A'),
     (r'\:)', '\u263A'),
     (r'\:(', '\u2639'),
     (r'\AE', '\u00C6'),
@@ -659,13 +656,13 @@ SYMBOLS_V06 = [
     (r'\Im', '\u2111'),
     (r'\pm', '\u00B1'),
     (r'\pi', '\u03C0'),
-    (r'\"I', '\u0407'),
-    (r'\'C', '\u040B'),
+    (r'\"I', '\u00CF'),
+    (r'\'C', '\u0106'),
     (r'\in', '\u2208'),
-    (r'\'K', '\u040C'),
-    (r'\'k', '\u045C'),
-    (r'\'c', '\u045B'),
-    (r'\'g', '\u0453'),
+    (r'\'K', '\u1E30'),
+    (r'\'k', '\u1E31'),
+    (r'\'c', '\u0107'),
+    (r'\'g', '\u01F5'),
     (r'\ni', '\u220B'),
     (r'\ne', '\u2260'),
     (r'\TH', '\u00DE'),
@@ -677,8 +674,8 @@ SYMBOLS_V06 = [
     (r'\OE', '\u0152'),
     (r'\gg', '\u226B'),
     (r'\DJ', '\u0110'),
-    (r'\=e', '\u0454'),
-    (r'\=E', '\u0404'),
+    (r'\=e', '\u0113'),
+    (r'\=E', '\u0112'),
     (r'\mu', '\u03BC'),
     (r'\dj', '\u0111'),
     # (r'\:', '\u2004'),
@@ -697,7 +694,7 @@ SYMBOLS_V06 = [
     (r'\o', '\u00F8'),
     (r'\l', '\u0142'),
     (r'\h', '\u210E'),
-    (r'\i', '\u2139'),
+    (r'\i', '\u0131'),
 ]
 COMBININGMARKS_V06 = [
     (r'\tilde', '\u0303'),
@@ -783,7 +780,7 @@ SUBSUPERSCRIPTS_V06 = [
     (r'^R', '\u1D3F'),
     (r'^T', '\u1D40'),
     (r'^U', '\u1D41'),
-    (r'^V', '\u1111'),
+    (r'^V', '\u2C7D'),
     (r'^W', '\u1D42'),
     (r'^H', '\u1D34'),
     (r'^I', '\u1D35'),
@@ -826,47 +823,16 @@ SUBSUPERSCRIPTS_V06 = [
 ]
 
 
-@pytest.mark.parametrize('sets_of_symbols', [SYMBOLS_V06, SUBSUPERSCRIPTS_V06])
-def test_symbols_v06(sets_of_symbols):
-    for i in range(0, len(sets_of_symbols), 20):
-        symbols = sets_of_symbols[i:i + 20]
-        latex = ''.join([l for l, _ in symbols])
-        unicode = ''.join([u for _, u in symbols])
-        print(latex)
-
-        r = subprocess.check_output([
-            PYTHON, '-m', 'unicodeit.cli',
-            latex,
-        ])
-        print(r.decode())
-        assert r.decode().strip() == unicode.strip()
+@pytest.mark.parametrize(('latex', 'unicode'), SYMBOLS_V06 + SUBSUPERSCRIPTS_V06)
+def test_symbols_v06(latex, unicode):
+    assert unicodeit.replace(latex) == unicode
 
 
-def test_combiningmarks_v06():
-    for i in range(0, len(COMBININGMARKS_V06), 20):
-        symbols = COMBININGMARKS_V06[i:i + 20]
-        latex = ''.join([l + '{a}' for l, _ in symbols])
-        unicode = ''.join(['a' + u for _, u in symbols])
-        print(latex)
-
-        r = subprocess.check_output([
-            PYTHON, '-m', 'unicodeit.cli',
-            latex,
-        ])
-        print(r.decode())
-        assert r.decode().strip() == unicode
+@pytest.mark.parametrize(('latex', 'mark'), COMBININGMARKS_V06)
+def test_combiningmarks_v06(latex, mark):
+    assert unicodeit.replace(latex + '{a}') == unicodedata.normalize('NFC', 'a' + mark)
 
 
-def test_combiningmarks_v06_nested_replace():
-    for i in range(0, len(COMBININGMARKS_V06), 20):
-        symbols = COMBININGMARKS_V06[i:i + 20]
-        latex = ''.join([l + '{\\alpha}' for l, _ in symbols])
-        unicode = ''.join(['\u03B1' + u for _, u in symbols])
-        print(latex)
-
-        r = subprocess.check_output([
-            PYTHON, '-m', 'unicodeit.cli',
-            latex,
-        ])
-        print(r.decode())
-        assert r.decode().strip() == unicode
+@pytest.mark.parametrize(('latex', 'mark'), COMBININGMARKS_V06)
+def test_combiningmarks_v06_nested_replace(latex, mark):
+    assert unicodeit.replace(latex + '{\\alpha}') == unicodedata.normalize('NFC', chr(0x03B1) + mark)

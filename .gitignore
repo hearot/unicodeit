@@ -4,6 +4,7 @@ ent.xml
 .DS_Store
 *.py[cod]
 venv*/
+.venv/
 
 # C extensions
 *.so

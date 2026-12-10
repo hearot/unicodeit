@@ -1,50 +1,43 @@
-Update version number in
-* `unicode/__init__.py`
-* `package.json`
-* in two places in `web/index.html`
+# Development
 
-Do a github release.
+The conversion tables in `unicodeit/data.py` are the single source for both languages.
+`ts_src/data.ts` is generated from them, and `ts_src/replace.ts` is a port of
+`unicodeit/replace.py`. Both implementations are tested against `tests/cases.json`.
 
+## Python
 
-==================
-OLD:
-
-# Python Release
+Needs [uv](https://docs.astral.sh/uv/).
 
 ```sh
-# python checks
-pytest
-pylint unicodeit
-
-# create package and upload
-python setup.py sdist
-twine upload dist/unicodeit...
+uv sync
+uv run pytest
+uv run ruff check
+uv run ruff format
+uv run mypy
 ```
 
+## TypeScript
 
-# NPM Release
+Needs Node.js 22.18 or later.
 
 ```sh
-# update typescript data
-python -m unicodeit.export_data
-
-# typescript checks
+npm install
 npm run lint
-npm run test
-
-# rebuild typescript bundles
+npm run typecheck
+npm test
 npm run build
-
-# publish
-npm publish
+npm start        # serve the web page locally
 ```
 
+## Add or change a symbol
 
-# Website update
+1. Edit `unicodeit/data.py`. Entries are sorted by the length of the LaTeX command, longest first.
+2. Add a case to `tests/cases.json`.
+3. Run `uv run python -m unicodeit.export_data`.
 
-```sh
-# follow steps of NPM release first
+## Release
 
-# push web folder to gh-pages branch
-ghp-import --no-jekyll --push web
-```
+1. Update the version in `unicodeit/__init__.py` and `package.json`, then run `npm install`.
+2. Create a GitHub release. The workflow attaches the Python and npm packages to it.
+
+To publish the web page, run the *Pages* workflow.

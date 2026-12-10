@@ -1,48 +1,44 @@
 {
   "name": "unicodeit",
-  "version": "0.7.5",
+  "version": "0.8.0",
   "description": "Converts LaTeX tags to unicode.",
-  "main": "ts_dist/js/index.js",
-  "types": "ts_dist/js/index.d.ts",
-  "directories": {
-    "test": "tests"
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./ts_dist/js/index.d.ts",
+      "default": "./ts_dist/js/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
-    "ts_dist/**/*"
+    "ts_dist/js",
+    "LICENSE.LPPL"
   ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "build": "tsc && webpack",
-    "watch-tsc": "tsc --watch",
-    "watch-web": "webpack --watch",
-    "lint": "eslint ts_src --ext .js,.jsx,.ts,.tsx",
-    "test": "tsc && mocha ./ts_dist/js/tests.js"
+    "build": "npm run build:lib && npm run build:web",
+    "build:lib": "tsc -p tsconfig.build.json",
+    "build:web": "esbuild ts_src/ui.ts --bundle --minify --target=es2022 --charset=utf8 --outfile=web/ui.js",
+    "lint": "biome lint --error-on-warnings",
+    "prepare": "npm run build:lib",
+    "start": "npm run build:web -- --servedir=web",
+    "test": "node --test \"tests/*.test.ts\"",
+    "typecheck": "tsc"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/svenkreiss/unicodeit.git"
+    "url": "git+https://github.com/hearot/unicodeit.git"
   },
   "author": "Sven Kreiss",
   "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/svenkreiss/unicodeit/issues"
-  },
-  "homepage": "https://github.com/svenkreiss/unicodeit#readme",
+  "homepage": "https://github.com/hearot/unicodeit#readme",
   "devDependencies": {
-    "@types/chai": "^4.3.4",
-    "@types/jquery": "^3.5.16",
-    "@types/mocha": "^10.0.1",
-    "@typescript-eslint/eslint-plugin": "^5.54.1",
-    "@typescript-eslint/parser": "^5.54.1",
-    "chai": "^4.3.7",
-    "eslint": "^8.36.0",
-    "mocha": "^10.2.0",
-    "ts-loader": "^9.4.2",
-    "typescript": "^4.9.5",
-    "webpack": "^5.76.1",
-    "webpack-cli": "^5.0.1"
-  },
-  "dependencies": {
-    "@types/typeahead": "^0.11.32",
-    "typeahead": "^0.2.2"
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^22.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
   }
 }
