@@ -6,53 +6,53 @@
   <meta name="description" content="Convert LaTeX to Unicode.">
   <meta name="color-scheme" content="light dark">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="UnicodeIt">
+  <meta property="og:description" content="Convert LaTeX to Unicode.">
+  <meta property="og:url" content="https://unicodeit.hearot.it/">
+  <meta property="og:image" content="https://unicodeit.hearot.it/logo.png">
   <title>UnicodeIt</title>
-  <link rel="icon" href="favicon.ico">
+  <link rel="canonical" href="https://unicodeit.hearot.it/">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="logo.png">
+  <link rel="preload" href="fonts/cmu-typewriter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/cmu-serif.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script src="ui.js" defer></script>
 </head>
 <body>
   <header>
-    <h1>unicode<span>it</span></h1>
+    <h1><img src="logo.svg" alt="" width="32" height="32">unicodeit</h1>
+    <nav>
+      <a href="https://t.me/unicodeitbot">Telegram</a>
+      <a href="https://github.com/hearot/unicodeit">GitHub</a>
+    </nav>
   </header>
 
   <main>
     <form autocomplete="off">
-      <div>
+      <div class="field">
         <label for="latexInput">LaTeX</label>
-        <input id="latexInput" autofocus spellcheck="false" autocapitalize="off"
+        <input id="latexInput" autofocus spellcheck="false" autocapitalize="off" placeholder="\alpha^2 + \beta_1"
                role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
         <ul id="suggestions" role="listbox" aria-label="Commands" hidden></ul>
       </div>
-      <div>
+      <div class="field">
         <label for="unicodeOutput">Unicode</label>
-        <input id="unicodeOutput" readonly>
-        <a id="permalink" href="?">Permalink</a>
+        <input id="unicodeOutput" readonly placeholder="α² + β₁">
       </div>
+      <p class="actions">
+        <button id="copy" type="button" disabled>Copy</button>
+        <a id="permalink" href="?">Permalink</a>
+      </p>
     </form>
-
-    <h2>Examples</h2>
-    <table>
-      <tr><td><button class="example">x \in (-\infty, \infty)</button></td><td>x ∈ (−∞, ∞)</td></tr>
-      <tr><td><button class="example">p\bar{p} \to \mu^+\mu^-</button></td><td>pp̅ → μ⁺μ⁻</td></tr>
-      <tr><td><button class="example">\sum_{i=1}^{n} x_{i,j}</button></td><td>∑ᵢ₌₁ⁿ xᵢ,ⱼ</td></tr>
-      <tr><td><button class="example">^2H ^6Li ^{10}B ^{14}N</button></td><td>²H ⁶Li ¹⁰B ¹⁴N</td></tr>
-      <tr><td><button class="example">\mathcal{L} \mathcal{H} \mathbb{R} \mathbb{C}</button></td><td>ℒ ℋ ℝ ℂ</td></tr>
-    </table>
-
-    <h2>Help</h2>
-    <p>Type LaTeX in the first box and copy the text from the second one into presentations, e-mails, chats and
-      anything else that takes text.</p>
-    <p>See the <a href="https://github.com/hearot/unicodeit#readme">README</a> for the Python and JavaScript
-      packages and for the Mac Automator action.</p>
   </main>
 
   <footer>
     Created by <a href="https://www.svenkreiss.com">Sven Kreiss</a> and
     <a href="https://theoryandpractice.org">Kyle Cranmer</a>.
-    This is a <a href="https://github.com/hearot/unicodeit">fork</a> of
-    <a href="https://github.com/svenkreiss/unicodeit">svenkreiss/unicodeit</a>.
+    Updated and maintained by <a href="https://github.com/hearot">hearot</a>.
   </footer>
 </body>
 </html>

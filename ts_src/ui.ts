@@ -6,6 +6,7 @@ const MAX_SUGGESTIONS = 15;
 const latexInput = document.querySelector<HTMLInputElement>('#latexInput')!;
 const unicodeOutput = document.querySelector<HTMLInputElement>('#unicodeOutput')!;
 const permalink = document.querySelector<HTMLAnchorElement>('#permalink')!;
+const copyButton = document.querySelector<HTMLButtonElement>('#copy')!;
 const list = document.querySelector<HTMLUListElement>('#suggestions')!;
 
 const commands = [...new Map([
@@ -25,6 +26,7 @@ let selected = -1;
 function convert() {
   unicodeOutput.value = replace(latexInput.value);
   permalink.href = `?${encodeURIComponent(latexInput.value)}`;
+  copyButton.disabled = unicodeOutput.value === '';
 }
 
 
@@ -121,13 +123,19 @@ list.addEventListener('mousedown', event => {
 
 document.querySelector('form')!.addEventListener('submit', event => event.preventDefault());
 
-for (const example of document.querySelectorAll('.example')) {
-  example.addEventListener('click', () => {
-    latexInput.value = example.textContent ?? '';
-    latexInput.focus();
-    convert();
-  });
-}
+unicodeOutput.addEventListener('focus', () => unicodeOutput.select());
+
+copyButton.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(unicodeOutput.value);
+    copyButton.textContent = 'Copied';
+    setTimeout(() => {
+      copyButton.textContent = 'Copy';
+    }, 1500);
+  } catch {
+    unicodeOutput.focus();  // no clipboard access: leave the text selected
+  }
+});
 
 if (location.search) {
   try {

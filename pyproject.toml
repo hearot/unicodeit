@@ -14,6 +14,7 @@ authors = [
     { name = "Sven Kreiss", email = "research@svenkreiss.com" },
     { name = "Kyle Cranmer", email = "kyle.cranmer@nyu.edu" },
 ]
+maintainers = [{ name = "hearot" }]
 keywords = ["latex", "unicode", "math", "symbols"]
 classifiers = [
     "Intended Audience :: Science/Research",
@@ -27,7 +28,9 @@ classifiers = [
 unicodeit = "unicodeit.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/hearot/unicodeit"
+Homepage = "https://unicodeit.hearot.it"
+Repository = "https://github.com/hearot/unicodeit"
+"Telegram bot" = "https://t.me/unicodeitbot"
 Upstream = "https://github.com/svenkreiss/unicodeit"
 
 [dependency-groups]

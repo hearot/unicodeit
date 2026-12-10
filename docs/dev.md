@@ -40,4 +40,7 @@ npm start        # serve the web page locally
 1. Update the version in `unicodeit/__init__.py` and `package.json`, then run `npm install`.
 2. Create a GitHub release. The workflow attaches the Python and npm packages to it.
 
-To publish the web page, run the *Pages* workflow.
+To publish the web page at [unicodeit.hearot.it](https://unicodeit.hearot.it), run the *Pages* workflow.
+The address is the custom domain in the repository's *Settings* → *Pages*, and `unicodeit.hearot.it` is a
+`CNAME` record for `hearot.github.io`. The logo in `web/` is the one of
+[unicodeitbot](https://github.com/hearot/unicodeitbot).

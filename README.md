@@ -1,15 +1,27 @@
-# UnicodeIt
+<div align="center">
 
-[![Tests](https://github.com/hearot/unicodeit/actions/workflows/tests.yml/badge.svg)](https://github.com/hearot/unicodeit/actions/workflows/tests.yml)
+<a href="https://unicodeit.hearot.it"><img src="./web/logo.svg" alt="" width="128" height="128"></a>
 
-Converts LaTeX tags to Unicode: `x_{i,j} \in \mathbb{R}` becomes `xᵢ,ⱼ ∈ ℝ`.
+<h1>unicodeit</h1>
 
-This is an updated fork of [svenkreiss/unicodeit](https://github.com/svenkreiss/unicodeit).
-The packages on PyPI and npm and the page at [unicodeit.net](https://www.unicodeit.net) are
-those of the original project. To get this version, install it from this repository.
+**Converts LaTeX tags to Unicode: `x_{i,j} \in \mathbb{R}` becomes `xᵢ,ⱼ ∈ ℝ`.**
+
+[![Tests](https://img.shields.io/github/actions/workflow/status/hearot/unicodeit/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/hearot/unicodeit/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-0062e0?style=flat-square)](./LICENSE)
+
+[**Try it online**](https://unicodeit.hearot.it) · [Telegram bot](https://t.me/unicodeitbot) · [Examples](#-examples) · [Install](#-install) · [Use](#-use)
+
+</div>
+
+> [!IMPORTANT]
+> This is an updated fork of [svenkreiss/unicodeit](https://github.com/svenkreiss/unicodeit). The packages on [PyPI](https://pypi.org/project/unicodeit/) and npm and the page at [unicodeit.net](https://www.unicodeit.net) are those of the original project. To get this version, install it from this repository: do not run `pip install unicodeit`.
+
+Use it without installing anything:
+
+- **On the web**: type LaTeX at [unicodeit.hearot.it](https://unicodeit.hearot.it) and copy the result.
+- **On Telegram**: type `@unicodeitbot \alpha` in any chat, or send some LaTeX to [@unicodeitbot](https://t.me/unicodeitbot). Its code is at [hearot/unicodeitbot](https://github.com/hearot/unicodeitbot).
 
 
-## Examples
+## ✨ Examples
 
 ```
 \alpha α, \beta β, \infty ∞       e^+ e⁺, \mu^- μ⁻               \exists ∃, \nexists ∄
@@ -39,7 +51,7 @@ Anything without a Unicode equivalent stays as it is: `x_{abc}` is not converted
 there are no subscript letters *b* and *c*.
 
 
-## Install
+## 📦 Install
 
 Installing from the repository needs [git](https://git-scm.com).
 
@@ -86,7 +98,7 @@ npm install --allow-git=root github:hearot/unicodeit
 `--allow-git=root` is there because npm 12 and later do not install packages from git by default.
 
 
-## Use
+## 🚀 Use
 
 On the command line:
 
@@ -115,7 +127,7 @@ proportion to the length of the text, whatever is in it, and it does not fail on
 is nested more than 50 levels deep is left as it was typed.
 
 
-## Mac Automator
+## 🍎 Mac Automator
 
 Create your own Automator Workflow:
 
@@ -140,14 +152,17 @@ Now you are all set to use your new keyboard shortcut in many apps, like here in
 ![keynote_demo](docs/unicodeit_demo.gif)
 
 
-## Development
+## 🛠️ Development
 
 See [docs/dev.md](docs/dev.md).
 
 
-## Credits and license
+## 📄 Credits and license
 
 Created by [Sven Kreiss](https://www.svenkreiss.com) and
-[Kyle Cranmer](https://theoryandpractice.org). [MIT license](LICENSE).
+[Kyle Cranmer](https://theoryandpractice.org). This fork is updated and maintained by
+[hearot](https://github.com/hearot). Released under the [MIT License](LICENSE).
 Some symbols come from [unimathsymbols](http://milde.users.sourceforge.net/LUCR/Math/data/unimathsymbols.txt),
 under the [LPPL](LICENSE.LPPL).
+The web page is set in [Computer Modern Unicode](https://cm-unicode.sourceforge.io), under the
+[OFL](web/fonts/LICENSE).
