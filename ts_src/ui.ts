@@ -130,6 +130,10 @@ for (const example of document.querySelectorAll('.example')) {
 }
 
 if (location.search) {
-  latexInput.value = decodeURIComponent(location.search.slice(1));
+  try {
+    latexInput.value = decodeURIComponent(location.search.slice(1));
+  } catch {
+    // not a permalink: a malformed escape like `?%` must not stop the page from loading
+  }
   convert();
 }

@@ -110,6 +110,10 @@ import { replace } from 'unicodeit';
 console.log(replace('\\alpha'));
 ```
 
+`replace` can be given text that is not trusted, like the messages a bot receives. It takes time in
+proportion to the length of the text, whatever is in it, and it does not fail on deep nesting: what
+is nested more than 50 levels deep is left as it was typed.
+
 
 ## Mac Automator
 

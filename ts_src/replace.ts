@@ -2,18 +2,41 @@
 
 // Port of `unicodeit/replace.py`. Keep them in sync: both are tested against
 // `tests/cases.json`.
+//
+// The input is not trusted: whatever is in it, the conversion takes linear time and a
+// bounded number of stack frames.
 
 import { alphabetAliases, combiningmarks, operators, replacements, subsuperscripts } from './data.ts';
 
 /** The result of a conversion and the index where to continue. */
 type Converted = [text: string, end: number];
 
+/**
+ * What is known about the string that is being converted.
+ * It keeps the conversion from doing the same work more than once.
+ */
+interface Context {
+    depth: number;
+    /** Where the group that opens at an index closes. */
+    braces: Map<number, number>;
+    /** See convertInner. */
+    converted: Map<number, Converted>;
+    /** See find. */
+    missing: Set<string>;
+    /** See isInWord. */
+    compound: { start: number, end: number, isWord: boolean };
+}
+
 const COMMAND = /\\[A-Za-z]+/y;
 const ACCENT = /\\['`^"~=.]/y;
 const UNCONVERTED = /[\\{}]/;
+const BRACE = /\\.|[{}]/gs;
 const ALPHANUMERIC = /^[\p{L}\p{N}]/u;
-const ENDS_ALPHANUMERIC = /[\p{L}\p{N}]$/u;
 const LETTER = /^\p{L}/u;
+const SURROGATE_PAIR = /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/;
+
+// How deep groups and arguments can be nested. What is deeper is left as it was typed.
+const MAX_DEPTH = 50;
 
 const symbols = new Map([...replacements, ...operators]);
 const maxKeyLength = Math.max(...[...symbols.keys()].map(latex => latex.length));
@@ -118,12 +141,31 @@ const [GAS, PRECIPITATE, ADDUCT_DOT, BOND, TRIPLE_BOND] = chars(0x2191, 0x2193, 
 
 /** Replace the LaTeX expressions in `f` with Unicode characters. */
 export function replace(f: string): string {
+    return convert(f, 0);
+}
+
+
+function newContext(f: string, depth: number): Context {
+    return {
+        depth,
+        braces: matchBraces(f),
+        converted: new Map(),
+        missing: new Set(),
+        compound: { start: 0, end: 0, isWord: false },
+    };
+}
+
+
+/** Convert `f`, which is nested `depth` levels deep in the input. */
+function convert(f: string, depth: number): string {
+    if (depth > MAX_DEPTH) return f;
+    const context = newContext(f, depth);
     const out: string[] = [];
     let previous = '';  // the source of the last element of out
     let i = 0;
     while (i < f.length) {
         const source = matchAt(COMMAND, f, i)?.[0] ?? f[i];
-        const [text, end] = convertNext(f, i);
+        const [text, end] = context.converted.get(i) ?? convertNext(f, i, context);
         i = end;
         if (!text) continue;
         if (out.length > 0) {
@@ -152,6 +194,18 @@ function charAt(f: string, i: number): string {
 }
 
 
+/** The character that ends at `end`, which can be longer than one UTF-16 code unit. */
+function charBefore(f: string, end: number): string {
+    const pair = f.slice(Math.max(end - 2, 0), end);
+    return SURROGATE_PAIR.test(pair) ? pair : pair.slice(-1);
+}
+
+
+function endsAlphanumeric(text: string): boolean {
+    return ALPHANUMERIC.test(charBefore(text, text.length));
+}
+
+
 /** Return `left` and `right` such that they can be put next to each other. */
 function separate(previous: string, left: string, source: string, right: string): [string, string] {
     const isScript = scripts.has(source);
@@ -159,11 +213,11 @@ function separate(previous: string, left: string, source: string, right: string)
         && (isScript || (!isNumber(left) && (right[0] === '(' || ALPHANUMERIC.test(right))))) {
         left = `(${left})`;
     }
-    if (isFraction(source, right) && right.includes('/') && ENDS_ALPHANUMERIC.test(left)) {
+    if (isFraction(source, right) && right.includes('/') && endsAlphanumeric(left)) {
         right = `(${right})`;
     }
 
-    if ((spacedCommands.has(source) && (ENDS_ALPHANUMERIC.test(left) || /[)\]]$/.test(left)))
+    if ((spacedCommands.has(source) && (endsAlphanumeric(left) || left.endsWith(')') || left.endsWith(']')))
         || (spacedCommands.has(previous) && !isScript && ALPHANUMERIC.test(right))) {
         right = ` ${right}`;
     }
@@ -183,9 +237,9 @@ function isNumber(text: string): boolean {
 
 
 /** Convert what starts at `i`. */
-function convertNext(f: string, i: number): Converted {
-    if (scripts.has(f[i])) return convertScript(f, i);
-    if (f[i] === '-') return convertHyphens(f, i);
+function convertNext(f: string, i: number, context: Context): Converted {
+    if (scripts.has(f[i])) return convertScript(f, i, context);
+    if (f[i] === '-') return convertHyphens(f, i, context);
 
     const command = matchAt(COMMAND, f, i)?.[0];
     for (let length = Math.min(maxKeyLength, f.length - i); length > 0; length--) {
@@ -199,30 +253,60 @@ function convertNext(f: string, i: number): Converted {
         }
     }
 
-    if (command) return convertCommand(f, command, i + command.length);
+    if (command) return convertCommand(f, command, i + command.length, context);
     const accent = matchAt(ACCENT, f, i)?.[0];
-    if (accent) return convertMark(f, accent, i + accent.length);
+    if (accent) return convertMark(f, accent, i + accent.length, context);
     if (f.startsWith('``', i)) {
-        const end = f.indexOf("''", i + 2);
-        if (end >= 0) return [`“${replace(f.slice(i + 2, end))}”`, end + 2];
+        const end = find(f, "''", i + 2, context);
+        if (end >= 0) return [`“${convert(f.slice(i + 2, end), context.depth + 1)}”`, end + 2];
     }
     const char = charAt(f, i);
     return [char, i + char.length];
 }
 
 
+/**
+ * Convert what starts at `i` as the argument of a command.
+ * The result is kept: when the command cannot be converted, the conversion continues
+ * with its argument, and a chain of such commands would otherwise take quadratic time.
+ */
+function convertInner(f: string, i: number, context: Context): Converted {
+    let converted = context.converted.get(i);
+    if (!converted) {
+        const char = charAt(f, i);
+        if (context.depth >= MAX_DEPTH) return [char, i + char.length];
+        context.depth++;
+        converted = convertNext(f, i, context);
+        context.depth--;
+        context.converted.set(i, converted);
+    }
+    return converted;
+}
+
+
+/** Return where `text` is in `f` from `i` on, without searching again for what is not there. */
+function find(f: string, text: string, i: number, context: Context): number {
+    if (context.missing.has(text)) return -1;
+    const index = f.indexOf(text, i);
+    if (index < 0) context.missing.add(text);
+    return index;
+}
+
+
 /** Convert the command `latex`, whose arguments start at `i`. */
-function convertCommand(f: string, latex: string, i: number): Converted {
-    if (marks.has(latex)) return convertMark(f, latex, i);
-    if (fractions.has(latex)) return convertFraction(f, latex, i);
-    if (latex === '\\sqrt') return convertRoot(f, latex, i);
+function convertCommand(f: string, latex: string, i: number, context: Context): Converted {
+    if (marks.has(latex)) return convertMark(f, latex, i, context);
+    if (fractions.has(latex)) return convertFraction(f, latex, i, context);
+    if (latex === '\\sqrt') return convertRoot(f, latex, i, context);
     if (latex === '\\ce') {
-        const end = f[i] === '{' ? closingBrace(f, i) : null;
-        return end === null ? [latex, i] : [convertFormula(f.slice(i + 1, end)), end + 1];
+        const end = context.braces.get(i);
+        if (end === undefined || context.depth >= MAX_DEPTH) return [latex, i];
+        return [convertFormula(f.slice(i + 1, end), context.depth + 1), end + 1];
     }
     if (!argumentCommands.has(latex)) return [latex, i];
 
-    const argument = convertArgument(f, latex === '\\operatorname' && f[i] === '*' ? i + 1 : i);
+    const start = latex === '\\operatorname' && f[i] === '*' ? i + 1 : i;
+    const argument = convertArgument(f, start, context);
     if (!argument) return [latex, i];
     const [content, end] = argument;
     if (textCommands.has(latex)) return [content, end];
@@ -236,60 +320,90 @@ function convertCommand(f: string, latex: string, i: number): Converted {
 
 
 /** Convert the argument at `i`: a group or the next letter, digit or command. */
-function convertArgument(f: string, i: number): Converted | null {
+function convertArgument(f: string, i: number, context: Context): Converted | null {
     const start = skipSpaces(f, i);
     if (f[start] === '{') {
-        const end = closingBrace(f, start);
-        return end === null ? null : [replace(f.slice(start + 1, end)), end + 1];
+        const end = context.braces.get(start);
+        return end === undefined ? null : [convert(f.slice(start + 1, end), context.depth + 1), end + 1];
     }
     if (f[start] === '\\' || ALPHANUMERIC.test(charAt(f, start))) {
-        const [text, end] = convertNext(f, start);
+        const [text, end] = convertInner(f, start, context);
         return UNCONVERTED.test(text) ? null : [text, end];
     }
     return null;
 }
 
 
+/**
+ * Return the command `latex` as it was typed, with the groups that are its `args` at `i`.
+ * They are converted already. Leaving them to be converted again takes exponential time
+ * when such commands are nested.
+ */
+function unconverted(f: string, latex: string, i: number, args: (Converted | null)[]): Converted {
+    let out = latex;
+    let end = i;
+    for (const argument of args) {
+        const start = skipSpaces(f, end);
+        if (!argument || f[start] !== '{') break;
+        out += `${f.slice(end, start)}{${argument[0]}}`;
+        end = argument[1];
+    }
+    return [out, end];
+}
+
+
 /** Convert the hyphens at `i` to a minus or a dash, unless they are part of a word. */
-function convertHyphens(f: string, i: number): Converted {
+function convertHyphens(f: string, i: number, context: Context): Converted {
     let end = i;
     while (f[end] === '-') end++;
     const count = end - i;
     if (count > 3) return [f.slice(i, end), end];  // a line
     if (count > 1) return [count === 2 ? '–' : '—', end];
-    return [isInWord(f, i) ? '-' : MINUS, end];
+    return [isInWord(f, i, context) ? '-' : MINUS, end];
 }
 
 
 /**
  * Whether the hyphen at `i` is in a compound like `e-mail`, and not in `a-b`.
  * To be a word and not a formula, some part of it needs at least three letters.
+ * The compound is kept for its other hyphens.
  */
-function isInWord(f: string, i: number): boolean {
-    let before = /[\p{L}\p{N}-]*$/u.exec(f.slice(0, i))![0];
-    const command = matchAt(COMMAND, f, i - before.length - 1)?.[0];
-    if (command) before = before.slice(command.length - 1);
-    const after = /^[\p{L}\p{N}-]*/u.exec(f.slice(i + 1))![0];
-    if (!ENDS_ALPHANUMERIC.test(before) || !ALPHANUMERIC.test(after)) return false;
-    return (`${before}-${after}`.match(/\p{L}+/gu) ?? []).some(
-        part => [...part].length > 2 || ['st', 'nd', 'rd', 'th'].includes(part));
+function isInWord(f: string, i: number, context: Context): boolean {
+    if (i < context.compound.start || i >= context.compound.end) {
+        const isPart = (char: string) => char === '-' || ALPHANUMERIC.test(char);
+        let start = i;
+        for (let char = charBefore(f, start); char && isPart(char); char = charBefore(f, start)) {
+            start -= char.length;
+        }
+        const command = start > 0 ? matchAt(COMMAND, f, start - 1)?.[0] : undefined;
+        if (command) start += command.length - 1;
+        let end = i + 1;
+        for (let char = charAt(f, end); char && isPart(char); char = charAt(f, end)) {
+            end += char.length;
+        }
+        const isWord = (f.slice(start, end).match(/\p{L}+/gu) ?? []).some(
+            part => [...part].length > 2 || ['st', 'nd', 'rd', 'th'].includes(part));
+        context.compound = { start, end, isWord };
+    }
+    const { start, end, isWord } = context.compound;
+    return isWord && start < i && i < end - 1 && f[i - 1] !== '-' && f[i + 1] !== '-';
 }
 
 
 /** Convert the sub- or superscript that starts at `i`. */
-function convertScript(f: string, i: number): Converted {
+function convertScript(f: string, i: number, context: Context): Converted {
     const script = f[i];
     const start = i + 1;
 
     if (f[start] === '{') {
-        const end = closingBrace(f, start);
-        if (end === null) return [script, start];
-        const content = replace(f.slice(start + 1, end));
+        const end = context.braces.get(start);
+        if (end === undefined) return [script, start];
+        const content = convert(f.slice(start + 1, end), context.depth + 1);
         return [toScript(content, script) ?? `${script}{${content}}`, end + 1];
     }
 
     if (f[start] === '\\') {
-        const [content, end] = convertNext(f, start);
+        const [content, end] = convertInner(f, start, context);
         return [toScript(content, script) ?? script + content, end];
     }
 
@@ -330,16 +444,16 @@ function toAlphabet(text: string, alphabet: Map<string, string>): string {
 
 
 /** Convert the command `latex`, whose argument starts at `i`, to a combining mark. */
-function convertMark(f: string, latex: string, i: number): Converted {
+function convertMark(f: string, latex: string, i: number, context: Context): Converted {
     const mark = marks.get(latex)!;
     const symbol = symbols.get(latex);
     const isAccent = !/[A-Za-z]/.test(latex);
     const start = isAccent ? i : skipSpaces(f, i);
 
     if (f[start] === '{') {
-        const end = closingBrace(f, start);
-        if (end === null) return [latex, i];
-        const content = replace(f.slice(start + 1, end));
+        const end = context.braces.get(start);
+        if (end === undefined) return [latex, i];
+        const content = convert(f.slice(start + 1, end), context.depth + 1);
         if (!content) return [symbol ?? `${latex}{}`, end + 1];
         if (UNCONVERTED.test(content)) return [`${latex}{${content}}`, end + 1];
         return [addMark(content, mark), end + 1];
@@ -353,7 +467,7 @@ function convertMark(f: string, latex: string, i: number): Converted {
     if (char && ((isAccent ? LETTER : ALPHANUMERIC).test(char)
         || char === '\\'
         || (latex === '\\not' && !/[}_^$&]/.test(char)))) {
-        const [content, end] = convertNext(f, start);
+        const [content, end] = convertInner(f, start, context);
         if (content && !UNCONVERTED.test(content)) return [addMark(content, mark), end];
     }
 
@@ -372,12 +486,12 @@ function addMark(text: string, mark: string): string {
 
 
 /** Convert the fraction `latex`, whose arguments start at `i`. */
-function convertFraction(f: string, latex: string, i: number): Converted {
-    const numerator = convertArgument(f, i);
-    const denominator = numerator && convertArgument(f, numerator[1]);
-    if (!denominator) return [latex, i];
+function convertFraction(f: string, latex: string, i: number, context: Context): Converted {
+    const numerator = convertArgument(f, i, context);
+    const denominator = numerator && convertArgument(f, numerator[1], context);
+    if (!denominator) return unconverted(f, latex, i, [numerator, denominator]);
     const [over, under, end] = [tidy(numerator[0]), tidy(denominator[0]), denominator[1]];
-    if (!over || !under) return [latex, i];
+    if (!over || !under) return unconverted(f, latex, i, [numerator, denominator]);
 
     const vulgar = vulgarFractions.get(`${over}/${under}`);
     if (vulgar !== undefined) return [vulgar, end];
@@ -391,24 +505,24 @@ function convertFraction(f: string, latex: string, i: number): Converted {
 
 
 /** Convert the root `latex`, whose arguments start at `i`. */
-function convertRoot(f: string, latex: string, i: number): Converted {
+function convertRoot(f: string, latex: string, i: number, context: Context): Converted {
     let start = i;
     let index = '';
     if (f[i] === '[') {
-        const close = f.indexOf(']', i);
+        const close = find(f, ']', i, context);
         if (close < 0) return [symbols.get(latex)!, i];
-        index = replace(f.slice(i + 1, close)).trim();
+        index = convert(f.slice(i + 1, close), context.depth + 1);
         start = close + 1;
     }
 
-    let sign = roots.get(index);
+    let sign = roots.get(index.trim());
     if (sign === undefined) {
-        const raised = toScript(index, '^');
-        if (raised === null) return [latex, i];
+        const raised = toScript(index.trim(), '^');
+        if (raised === null) return [`${latex}[${index}]`, start];  // the index is not converted again
         sign = raised + roots.get('');
     }
 
-    const argument = convertArgument(f, start);
+    const argument = convertArgument(f, start, context);
     if (!argument) return [sign, start];
     const content = tidy(argument[0]);
     return [content ? sign + enclose(content, RADICAND) : sign, argument[1]];
@@ -434,8 +548,10 @@ function enclose(text: string, simple: RegExp): string {
 
 
 /** Convert the chemical formula `f`, in the notation of mhchem. */
-function convertFormula(f: string): string {
-    let out = '';
+function convertFormula(f: string, depth: number): string {
+    const context = newContext(f, depth);
+    const out: string[] = [];
+    let before = '';  // the last character of out
     let i = 0;
     while (i < f.length) {
         const char = charAt(f, i);
@@ -445,42 +561,40 @@ function convertFormula(f: string): string {
         const coefficient = matchAt(COEFFICIENT, f, i)?.[0];
         const adduct = matchAt(ADDUCT, f, i)?.[0];
         const after = f[i + 1] ?? '';
-        const isFirst = out === '' || out.endsWith(' ');
-        const followsAtom = /[\p{L})\]]$/u.test(out);
+        const isFirst = before === '' || before === ' ';
+        const followsAtom = /^[\p{L})\]]/u.test(before);
 
+        let text: string;
+        let end: number;
         if (arrow) {
-            out += reactionArrows.get(arrow);
-            i += arrow.length;
+            [text, end] = [reactionArrows.get(arrow)!, i + arrow.length];
         } else if (charge) {
-            out += toScript(charge.slice(1), '^') ?? charge;
-            i += charge.length;
+            [text, end] = [toScript(charge.slice(1), '^') ?? charge, i + charge.length];
         } else if ((char === 'v' || char === '^') && isFirst && (after === '' || after === ' ')) {
-            out += char === 'v' ? PRECIPITATE : GAS;
-            i++;
+            [text, end] = [char === 'v' ? PRECIPITATE : GAS, i + 1];
         } else if (/[_^\\]/.test(char)) {
-            const [text, end] = convertNext(f, i);
-            out += text;
-            i = end;
+            [text, end] = convertNext(f, i, context);
         } else if (count && followsAtom) {
-            out += toScript(count, '_') ?? count;
-            i += count.length;
+            [text, end] = [toScript(count, '_') ?? count, i + count.length];
         } else if (coefficient) {
-            out += coefficient;
-            i += coefficient.length;
-        } else if (adduct && ENDS_ALPHANUMERIC.test(out)) {
-            out += ADDUCT_DOT;
-            i += adduct.length;
+            [text, end] = [coefficient, i + coefficient.length];
+        } else if (adduct && ALPHANUMERIC.test(before)) {
+            [text, end] = [ADDUCT_DOT, i + adduct.length];
         } else if (!isFirst && (char === '+' || (char === '-' && /^[ )\],]?$/.test(after)))) {
-            out += scripts.get('^')!.get(char);
-            i++;
+            [text, end] = [scripts.get('^')!.get(char)!, i + 1];
         } else if (char === '{' || char === '}') {
-            i++;
+            [text, end] = ['', i + 1];
         } else {
-            out += char === '-' ? BOND : char === '#' ? TRIPLE_BOND : char;
-            i += char.length;
+            [text, end] = [char === '-' ? BOND : char === '#' ? TRIPLE_BOND : char, i + char.length];
+        }
+
+        i = end;
+        if (text) {
+            out.push(text);
+            before = charBefore(text, text.length);
         }
     }
-    return out;
+    return out.join('');
 }
 
 
@@ -491,13 +605,13 @@ function skipSpaces(f: string, i: number): number {
 }
 
 
-/** Return the index of the brace that closes the one at `start`. */
-function closingBrace(f: string, start: number): number | null {
-    let depth = 0;
-    for (let i = start; i < f.length; i++) {
-        if (f[i] === '\\') i++;
-        else if (f[i] === '{') depth++;
-        else if (f[i] === '}' && --depth === 0) return i;
+/** Return the index of the closing brace for every opening brace of `f` that has one. */
+function matchBraces(f: string): Map<number, number> {
+    const closing = new Map<number, number>();
+    const opened: number[] = [];
+    for (const brace of f.matchAll(BRACE)) {
+        if (brace[0] === '{') opened.push(brace.index);
+        else if (brace[0] === '}' && opened.length > 0) closing.set(opened.pop()!, brace.index);
     }
-    return null;
+    return closing;
 }

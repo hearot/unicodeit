@@ -1,0 +1,22 @@
+[
+  ["nested fractions without a denominator", [["\\frac{", 60], ["}", 60]], true],
+  ["nested fractions with an empty denominator", [["\\frac{", 60], ["x", 1], ["}{}", 60]], true],
+  ["nested roots with an index that is not converted", [["\\sqrt[\\alpha]{", 60], ["}", 60]], false],
+  ["nested accents", [["\\bar{\\frac{", 40], ["}}", 40]], true],
+  ["nested scripts", [["_{^{", 5000], ["}}", 5000]], true],
+  ["nested groups", [["{", 20000], ["}", 20000]], true],
+  ["nested text", [["\\text{", 5000], ["}", 5000]], false],
+  ["nested formulas", [["\\ce{", 5000], ["}", 5000]], false],
+  ["chain of fractions", [["\\frac", 20000]], true],
+  ["chain of accents", [["\\bar", 20000]], false],
+  ["chain of negations", [["\\not", 20000], ["=", 1]], false],
+  ["chain of scripts", [["^\\hat", 20000]], false],
+  ["unclosed scripts", [["_{", 50000]], true],
+  ["unclosed accents", [["\\bar{", 20000]], true],
+  ["unclosed quotes", [["``", 50000]], true],
+  ["unclosed root indices", [["\\sqrt[", 20000]], false],
+  ["many hyphens in a compound", [["a-", 50000], ["a", 1]], false],
+  ["many hyphens after a long word", [["a", 20000], [" -", 20000]], false],
+  ["many parentheses in a fraction", [["\\frac{", 1], ["(", 20000], ["x", 1], [")", 20000], ["}{y}", 1]], false],
+  ["long formula", [["\\ce{", 1], ["H2O + ", 20000], ["}", 1]], false]
+]

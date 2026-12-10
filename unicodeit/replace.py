@@ -5,16 +5,24 @@
 against `tests/cases.json`.
 
 Anything that has no faithful Unicode equivalent is left as it was typed.
+
+The input is not trusted: whatever is in it, the conversion takes linear time and a
+bounded number of stack frames.
 """
 
 import re
 import unicodedata
+from dataclasses import dataclass, field
 
 from .data import ALPHABET_ALIASES, COMBININGMARKS, OPERATORS, REPLACEMENTS, SUBSUPERSCRIPTS
 
 COMMAND = re.compile(r'\\[A-Za-z]+')
 ACCENT = re.compile(r'\\[\'`^"~=.]')
 UNCONVERTED = re.compile(r'[\\{}]')
+BRACE = re.compile(r'\\.|[{}]', re.DOTALL)
+
+# How deep groups and arguments can be nested. What is deeper is left as it was typed.
+MAX_DEPTH = 50
 
 SYMBOLS = dict(REPLACEMENTS + OPERATORS)
 MAX_KEY_LENGTH = max(len(latex) for latex in SYMBOLS)
@@ -129,15 +137,37 @@ COUNT = re.compile(r'[0-9]+')
 ADDUCT = re.compile(r' ?\* ?|\.(?=[0-9A-Z])')
 
 
+@dataclass
+class _Context:
+    """What is known about the string that is being converted.
+
+    It keeps the conversion from doing the same work more than once.
+    """
+
+    depth: int
+    braces: dict[int, int]  # where the group that opens at an index closes
+    converted: dict[int, tuple[str, int]] = field(default_factory=dict)  # see _convert_inner
+    missing: set[str] = field(default_factory=set)  # see _find
+    compound: tuple[int, int, bool] = (0, 0, False)  # see _is_in_word
+
+
 def replace(f: str) -> str:
     """Replace the LaTeX expressions in `f` with Unicode characters."""
+    return _replace(f, 0)
+
+
+def _replace(f: str, depth: int) -> str:
+    """Convert `f`, which is nested `depth` levels deep in the input."""
+    if depth > MAX_DEPTH:
+        return f
+    context = _Context(depth, _match_braces(f))
     out: list[str] = []
     previous = ''  # the source of the last element of out
     i = 0
     while i < len(f):
         command = COMMAND.match(f, i)
         source = command.group() if command else f[i]
-        text, i = _convert_next(f, i)
+        text, i = context.converted.get(i) or _convert_next(f, i, context)
         if not text:
             continue
         if out:
@@ -173,12 +203,12 @@ def _is_number(text: str) -> bool:
     return text in VULGAR_CHARS or FRACTION_SLASH in text
 
 
-def _convert_next(f: str, i: int) -> tuple[str, int]:
+def _convert_next(f: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert what starts at `i`. Return the result and where to continue."""
     if f[i] in SCRIPTS:
-        return _convert_script(f, i)
+        return _convert_script(f, i, context)
     if f[i] == '-':
-        return _convert_hyphens(f, i)
+        return _convert_hyphens(f, i, context)
 
     command = COMMAND.match(f, i)
     for length in range(min(MAX_KEY_LENGTH, len(f) - i), 0, -1):
@@ -193,33 +223,60 @@ def _convert_next(f: str, i: int) -> tuple[str, int]:
             return SYMBOLS[latex], end
 
     if command:
-        return _convert_command(f, command.group(), command.end())
+        return _convert_command(f, command.group(), command.end(), context)
     accent = ACCENT.match(f, i)
     if accent:
-        return _convert_mark(f, accent.group(), accent.end())
+        return _convert_mark(f, accent.group(), accent.end(), context)
     if f.startswith('``', i):
-        end = f.find("''", i + 2)
+        end = _find(f, "''", i + 2, context)
         if end >= 0:
-            return chr(0x201C) + replace(f[i + 2 : end]) + chr(0x201D), end + 2
+            return chr(0x201C) + _replace(f[i + 2 : end], context.depth + 1) + chr(0x201D), end + 2
     return f[i], i + 1
 
 
-def _convert_command(f: str, latex: str, i: int) -> tuple[str, int]:
+def _convert_inner(f: str, i: int, context: _Context) -> tuple[str, int]:
+    """Convert what starts at `i` as the argument of a command.
+
+    The result is kept: when the command cannot be converted, the conversion continues
+    with its argument, and a chain of such commands would otherwise take quadratic time.
+    """
+    if i not in context.converted:
+        if context.depth >= MAX_DEPTH:
+            return f[i], i + 1
+        context.depth += 1
+        context.converted[i] = _convert_next(f, i, context)
+        context.depth -= 1
+    return context.converted[i]
+
+
+def _find(f: str, text: str, i: int, context: _Context) -> int:
+    """Return where `text` is in `f` from `i` on, without searching again for what is not there."""
+    if text in context.missing:
+        return -1
+    index = f.find(text, i)
+    if index < 0:
+        context.missing.add(text)
+    return index
+
+
+def _convert_command(f: str, latex: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert the command `latex`, whose arguments start at `i`."""
     if latex in MARKS:
-        return _convert_mark(f, latex, i)
+        return _convert_mark(f, latex, i, context)
     if latex in FRACTIONS:
-        return _convert_fraction(f, latex, i)
+        return _convert_fraction(f, latex, i, context)
     if latex == r'\sqrt':
-        return _convert_root(f, latex, i)
+        return _convert_root(f, latex, i, context)
     if latex == r'\ce':
-        end = _closing_brace(f, i) if f.startswith('{', i) else None
-        return (latex, i) if end is None else (_convert_formula(f[i + 1 : end]), end + 1)
+        end = context.braces.get(i)
+        if end is None or context.depth >= MAX_DEPTH:
+            return latex, i
+        return _convert_formula(f[i + 1 : end], context.depth + 1), end + 1
     if latex not in ARGUMENT_COMMANDS:
         return latex, i
 
     start = i + 1 if latex == r'\operatorname' and f.startswith('*', i) else i
-    argument = _argument(f, start)
+    argument = _argument(f, start, context)
     if not argument:
         return latex, i
     content, end = argument
@@ -234,21 +291,37 @@ def _convert_command(f: str, latex: str, i: int) -> tuple[str, int]:
     return _to_alphabet(content, ALPHABETS[latex]), end
 
 
-def _argument(f: str, i: int) -> tuple[str, int] | None:
+def _argument(f: str, i: int, context: _Context) -> tuple[str, int] | None:
     """Convert the argument at `i`: a group or the next letter, digit or command."""
     i = _skip_spaces(f, i)
     if i == len(f):
         return None
     if f[i] == '{':
-        end = _closing_brace(f, i)
-        return None if end is None else (replace(f[i + 1 : end]), end + 1)
+        end = context.braces.get(i)
+        return None if end is None else (_replace(f[i + 1 : end], context.depth + 1), end + 1)
     if f[i].isalnum() or f[i] == '\\':
-        text, end = _convert_next(f, i)
+        text, end = _convert_inner(f, i, context)
         return None if UNCONVERTED.search(text) else (text, end)
     return None
 
 
-def _convert_hyphens(f: str, i: int) -> tuple[str, int]:
+def _unconverted(f: str, latex: str, i: int, arguments: list[tuple[str, int] | None]) -> tuple[str, int]:
+    """Return the command `latex` as it was typed, with the groups that are its `arguments` at `i`.
+
+    They are converted already. Leaving them to be converted again takes exponential time
+    when such commands are nested.
+    """
+    out = latex
+    for argument in arguments:
+        start = _skip_spaces(f, i)
+        if not argument or not f.startswith('{', start):
+            break
+        out += f'{f[i:start]}{{{argument[0]}}}'
+        i = argument[1]
+    return out, i
+
+
+def _convert_hyphens(f: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert the hyphens at `i` to a minus or a dash, unless they are part of a word."""
     end = i
     while end < len(f) and f[end] == '-':
@@ -258,30 +331,33 @@ def _convert_hyphens(f: str, i: int) -> tuple[str, int]:
         return f[i:end], end
     if count > 1:
         return chr(0x2013 if count == 2 else 0x2014), end
-    return '-' if _is_in_word(f, i) else MINUS, end
+    return '-' if _is_in_word(f, i, context) else MINUS, end
 
 
-def _is_in_word(f: str, i: int) -> bool:
+def _is_in_word(f: str, i: int, context: _Context) -> bool:
     """Whether the hyphen at `i` is in a compound like `e-mail`, and not in `a-b`.
 
     To be a word and not a formula, some part of it needs at least three letters.
+    The compound is kept for its other hyphens.
     """
-    start = i
-    while start > 0 and (f[start - 1].isalnum() or f[start - 1] == '-'):
-        start -= 1
-    command = COMMAND.match(f, start - 1) if start > 0 else None
-    if command:
-        start = command.end()
-    end = i + 1
-    while end < len(f) and (f[end].isalnum() or f[end] == '-'):
-        end += 1
-    if not start < i < end - 1 or '-' in (f[i - 1], f[i + 1]):
-        return False
-    parts = ''.join(char if char.isalpha() else ' ' for char in f[start:end]).split()
-    return any(len(part) > 2 or part in ('st', 'nd', 'rd', 'th') for part in parts)
+    start, end, is_word = context.compound
+    if not start <= i < end:
+        start = i
+        while start > 0 and (f[start - 1].isalnum() or f[start - 1] == '-'):
+            start -= 1
+        command = COMMAND.match(f, start - 1) if start > 0 else None
+        if command:
+            start = command.end()
+        end = i + 1
+        while end < len(f) and (f[end].isalnum() or f[end] == '-'):
+            end += 1
+        parts = ''.join(char if char.isalpha() else ' ' for char in f[start:end]).split()
+        is_word = any(len(part) > 2 or part in ('st', 'nd', 'rd', 'th') for part in parts)
+        context.compound = (start, end, is_word)
+    return is_word and start < i < end - 1 and '-' not in (f[i - 1], f[i + 1])
 
 
-def _convert_script(f: str, i: int) -> tuple[str, int]:
+def _convert_script(f: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert the sub- or superscript that starts at `i`."""
     script = f[i]
     start = i + 1
@@ -289,15 +365,15 @@ def _convert_script(f: str, i: int) -> tuple[str, int]:
         return script, start
 
     if f[start] == '{':
-        end = _closing_brace(f, start)
+        end = context.braces.get(start)
         if end is None:
             return script, start
-        content = replace(f[start + 1 : end])
+        content = _replace(f[start + 1 : end], context.depth + 1)
         converted = _to_script(content, script)
         return converted or f'{script}{{{content}}}', end + 1
 
     if f[start] == '\\':
-        content, end = _convert_next(f, start)
+        content, end = _convert_inner(f, start, context)
         converted = _to_script(content, script)
         return converted or script + content, end
 
@@ -337,16 +413,16 @@ def _to_alphabet(text: str, alphabet: dict[str, str]) -> str:
     return ''.join(out)
 
 
-def _convert_mark(f: str, latex: str, i: int) -> tuple[str, int]:
+def _convert_mark(f: str, latex: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert the command `latex`, whose argument starts at `i`, to a combining mark."""
     is_accent = ACCENT.fullmatch(latex) is not None
     start = i if is_accent else _skip_spaces(f, i)
 
     if f.startswith('{', start):
-        end = _closing_brace(f, start)
+        end = context.braces.get(start)
         if end is None:
             return latex, i
-        content = replace(f[start + 1 : end])
+        content = _replace(f[start + 1 : end], context.depth + 1)
         if not content:
             return SYMBOLS.get(latex, latex + '{}'), end + 1
         if UNCONVERTED.search(content):
@@ -363,7 +439,7 @@ def _convert_mark(f: str, latex: str, i: int) -> tuple[str, int]:
         or f[start] == '\\'
         or (latex == r'\not' and f[start] not in '}_^$&')
     ):
-        content, end = _convert_next(f, start)
+        content, end = _convert_inner(f, start, context)
         if content and not UNCONVERTED.search(content):
             return _add_mark(content, MARKS[latex]), end
 
@@ -386,15 +462,15 @@ def _add_mark(text: str, mark: str) -> str:
     return unicodedata.normalize('NFC', ''.join(out))
 
 
-def _convert_fraction(f: str, latex: str, i: int) -> tuple[str, int]:
+def _convert_fraction(f: str, latex: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert the fraction `latex`, whose arguments start at `i`."""
-    numerator = _argument(f, i)
-    denominator = _argument(f, numerator[1]) if numerator else None
+    numerator = _argument(f, i, context)
+    denominator = _argument(f, numerator[1], context) if numerator else None
     if not numerator or not denominator:
-        return latex, i
+        return _unconverted(f, latex, i, [numerator, denominator])
     over, under, end = _tidy(numerator[0]), _tidy(denominator[0]), denominator[1]
     if not over or not under:
-        return latex, i
+        return _unconverted(f, latex, i, [numerator, denominator])
 
     if (over, under) in VULGAR_FRACTIONS:
         return VULGAR_FRACTIONS[over, under], end
@@ -405,25 +481,25 @@ def _convert_fraction(f: str, latex: str, i: int) -> tuple[str, int]:
     return _enclose(over, NUMERATOR) + '/' + _enclose(under, DENOMINATOR), end
 
 
-def _convert_root(f: str, latex: str, i: int) -> tuple[str, int]:
+def _convert_root(f: str, latex: str, i: int, context: _Context) -> tuple[str, int]:
     """Convert the root `latex`, whose arguments start at `i`."""
     start = i
     index = ''
     if f.startswith('[', i):
-        close = f.find(']', i)
+        close = _find(f, ']', i, context)
         if close < 0:
             return SYMBOLS[latex], i
-        index = replace(f[i + 1 : close]).strip()
+        index = _replace(f[i + 1 : close], context.depth + 1)
         start = close + 1
 
-    sign = ROOTS.get(index)
+    sign = ROOTS.get(index.strip())
     if sign is None:
-        raised = _to_script(index, '^')
+        raised = _to_script(index.strip(), '^')
         if raised is None:
-            return latex, i
+            return f'{latex}[{index}]', start  # the index is not converted again
         sign = raised + ROOTS['']
 
-    argument = _argument(f, start)
+    argument = _argument(f, start, context)
     if not argument:
         return sign, start
     content = _tidy(argument[0])
@@ -445,46 +521,42 @@ def _enclose(text: str, simple: re.Pattern[str]) -> str:
     return text if simple.fullmatch(outline) else f'({text})'
 
 
-def _convert_formula(f: str) -> str:
+def _convert_formula(f: str, depth: int) -> str:
     """Convert the chemical formula `f`, in the notation of mhchem."""
-    out = ''
+    context = _Context(depth, _match_braces(f))
+    out: list[str] = []
+    before = ''  # the last character of out
     i = 0
     while i < len(f):
-        before = out[-1:]
         after = f[i + 1 : i + 2]
         is_first = before in ('', ' ')
         follows_atom = before.isalpha() or before in (')', ']')
 
         if arrow := REACTION_ARROW.match(f, i):
-            out += REACTION_ARROWS[arrow.group()]
-            i = arrow.end()
+            text, i = REACTION_ARROWS[arrow.group()], arrow.end()
         elif charge := CHARGE.match(f, i):
-            out += _to_script(charge.group()[1:], '^') or charge.group()
-            i = charge.end()
+            text, i = _to_script(charge.group()[1:], '^') or charge.group(), charge.end()
         elif f[i] in 'v^' and is_first and after in ('', ' '):
-            out += chr(0x2193 if f[i] == 'v' else 0x2191)
-            i += 1
+            text, i = chr(0x2193 if f[i] == 'v' else 0x2191), i + 1
         elif f[i] in '_^\\':
-            text, i = _convert_next(f, i)
-            out += text
+            text, i = _convert_next(f, i, context)
         elif follows_atom and (number := COUNT.match(f, i)):
-            out += _to_script(number.group(), '_') or number.group()
-            i = number.end()
+            text, i = _to_script(number.group(), '_') or number.group(), number.end()
         elif number := COEFFICIENT.match(f, i):
-            out += number.group()
-            i = number.end()
+            text, i = number.group(), number.end()
         elif before.isalnum() and (adduct := ADDUCT.match(f, i)):
-            out += chr(0xB7)
-            i = adduct.end()
+            text, i = chr(0xB7), adduct.end()
         elif f[i] in '+-' and not is_first and (f[i] == '+' or after in ('', *' )],')):
-            out += SCRIPTS['^'][f[i]]
-            i += 1
+            text, i = SCRIPTS['^'][f[i]], i + 1
         elif f[i] in '{}':
-            i += 1
+            text, i = '', i + 1
         else:
-            out += {'-': chr(0x2013), '#': chr(0x2261)}.get(f[i], f[i])
-            i += 1
-    return out
+            text, i = {'-': chr(0x2013), '#': chr(0x2261)}.get(f[i], f[i]), i + 1
+
+        if text:
+            out.append(text)
+            before = text[-1]
+    return ''.join(out)
 
 
 def _skip_spaces(f: str, i: int) -> int:
@@ -493,18 +565,13 @@ def _skip_spaces(f: str, i: int) -> int:
     return i
 
 
-def _closing_brace(f: str, start: int) -> int | None:
-    """Return the index of the brace that closes the one at `start`."""
-    depth = 0
-    i = start
-    while i < len(f):
-        if f[i] == '\\':
-            i += 1
-        elif f[i] == '{':
-            depth += 1
-        elif f[i] == '}':
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return None
+def _match_braces(f: str) -> dict[int, int]:
+    """Return the index of the closing brace for every opening brace of `f` that has one."""
+    closing: dict[int, int] = {}
+    opened: list[int] = []
+    for brace in BRACE.finditer(f):
+        if brace.group() == '{':
+            opened.append(brace.start())
+        elif brace.group() == '}' and opened:
+            closing[opened.pop()] = brace.start()
+    return closing
