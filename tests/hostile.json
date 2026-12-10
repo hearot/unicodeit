@@ -1,6 +1,10 @@
 [
   ["nested fractions without a denominator", [["\\frac{", 60], ["}", 60]], true],
   ["nested fractions with an empty denominator", [["\\frac{", 60], ["x", 1], ["}{}", 60]], true],
+  ["nested fractions with a first argument without braces", [["\\frac\\,{", 60], ["}", 60]], false],
+  ["nested fractions with an argument without braces in between", [["\\frac{a}b{", 60], ["}", 60]], false],
+  ["nested formulas with a command that is not converted", [["\\ce{\\bm", 60], ["}", 60]], false],
+  ["nested fractions in a formula", [["\\ce{", 1], ["\\frac{", 5000], ["}", 5001]], false],
   ["nested roots with an index that is not converted", [["\\sqrt[\\alpha]{", 60], ["}", 60]], false],
   ["nested accents", [["\\bar{\\frac{", 40], ["}}", 40]], true],
   ["nested scripts", [["_{^{", 5000], ["}}", 5000]], true],

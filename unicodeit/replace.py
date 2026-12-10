@@ -146,7 +146,10 @@ class _Context:
 
     depth: int
     braces: dict[int, int]  # where the group that opens at an index closes
-    converted: dict[int, tuple[str, int]] = field(default_factory=dict)  # see _convert_inner
+    # The arguments that are converted already, by where they start. A command that cannot
+    # be converted leaves its arguments in the text. Converting them again would take
+    # exponential time when such commands are nested.
+    converted: dict[int, tuple[str, int]] = field(default_factory=dict)
     missing: set[str] = field(default_factory=set)  # see _find
     compound: tuple[int, int, bool] = (0, 0, False)  # see _is_in_word
 
@@ -235,11 +238,7 @@ def _convert_next(f: str, i: int, context: _Context) -> tuple[str, int]:
 
 
 def _convert_inner(f: str, i: int, context: _Context) -> tuple[str, int]:
-    """Convert what starts at `i` as the argument of a command.
-
-    The result is kept: when the command cannot be converted, the conversion continues
-    with its argument, and a chain of such commands would otherwise take quadratic time.
-    """
+    """Convert what starts at `i` as the argument of a command, unless that is done already."""
     if i not in context.converted:
         if context.depth >= MAX_DEPTH:
             return f[i], i + 1
@@ -298,27 +297,16 @@ def _argument(f: str, i: int, context: _Context) -> tuple[str, int] | None:
         return None
     if f[i] == '{':
         end = context.braces.get(i)
-        return None if end is None else (_replace(f[i + 1 : end], context.depth + 1), end + 1)
+        if end is None:
+            return None
+        if i not in context.converted:
+            content = _replace(f[i + 1 : end], context.depth + 1)
+            context.converted[i] = (f'{{{content}}}', end + 1)
+        return context.converted[i][0][1:-1], end + 1
     if f[i].isalnum() or f[i] == '\\':
         text, end = _convert_inner(f, i, context)
         return None if UNCONVERTED.search(text) else (text, end)
     return None
-
-
-def _unconverted(f: str, latex: str, i: int, arguments: list[tuple[str, int] | None]) -> tuple[str, int]:
-    """Return the command `latex` as it was typed, with the groups that are its `arguments` at `i`.
-
-    They are converted already. Leaving them to be converted again takes exponential time
-    when such commands are nested.
-    """
-    out = latex
-    for argument in arguments:
-        start = _skip_spaces(f, i)
-        if not argument or not f.startswith('{', start):
-            break
-        out += f'{f[i:start]}{{{argument[0]}}}'
-        i = argument[1]
-    return out, i
 
 
 def _convert_hyphens(f: str, i: int, context: _Context) -> tuple[str, int]:
@@ -467,10 +455,10 @@ def _convert_fraction(f: str, latex: str, i: int, context: _Context) -> tuple[st
     numerator = _argument(f, i, context)
     denominator = _argument(f, numerator[1], context) if numerator else None
     if not numerator or not denominator:
-        return _unconverted(f, latex, i, [numerator, denominator])
+        return latex, i
     over, under, end = _tidy(numerator[0]), _tidy(denominator[0]), denominator[1]
     if not over or not under:
-        return _unconverted(f, latex, i, [numerator, denominator])
+        return latex, i
 
     if (over, under) in VULGAR_FRACTIONS:
         return VULGAR_FRACTIONS[over, under], end
@@ -539,7 +527,7 @@ def _convert_formula(f: str, depth: int) -> str:
         elif f[i] in 'v^' and is_first and after in ('', ' '):
             text, i = chr(0x2193 if f[i] == 'v' else 0x2191), i + 1
         elif f[i] in '_^\\':
-            text, i = _convert_next(f, i, context)
+            text, i = context.converted.get(i) or _convert_next(f, i, context)
         elif follows_atom and (number := COUNT.match(f, i)):
             text, i = _to_script(number.group(), '_') or number.group(), number.end()
         elif number := COEFFICIENT.match(f, i):
@@ -549,7 +537,7 @@ def _convert_formula(f: str, depth: int) -> str:
         elif f[i] in '+-' and not is_first and (f[i] == '+' or after in ('', *' )],')):
             text, i = SCRIPTS['^'][f[i]], i + 1
         elif f[i] in '{}':
-            text, i = '', i + 1
+            text, i = context.converted.get(i) or ('', i + 1)
         else:
             text, i = {'-': chr(0x2013), '#': chr(0x2261)}.get(f[i], f[i]), i + 1
 

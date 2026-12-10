@@ -19,7 +19,11 @@ interface Context {
     depth: number;
     /** Where the group that opens at an index closes. */
     braces: Map<number, number>;
-    /** See convertInner. */
+    /**
+     * The arguments that are converted already, by where they start. A command that cannot
+     * be converted leaves its arguments in the text. Converting them again would take
+     * exponential time when such commands are nested.
+     */
     converted: Map<number, Converted>;
     /** See find. */
     missing: Set<string>;
@@ -265,11 +269,7 @@ function convertNext(f: string, i: number, context: Context): Converted {
 }
 
 
-/**
- * Convert what starts at `i` as the argument of a command.
- * The result is kept: when the command cannot be converted, the conversion continues
- * with its argument, and a chain of such commands would otherwise take quadratic time.
- */
+/** Convert what starts at `i` as the argument of a command, unless that is done already. */
 function convertInner(f: string, i: number, context: Context): Converted {
     let converted = context.converted.get(i);
     if (!converted) {
@@ -324,31 +324,19 @@ function convertArgument(f: string, i: number, context: Context): Converted | nu
     const start = skipSpaces(f, i);
     if (f[start] === '{') {
         const end = context.braces.get(start);
-        return end === undefined ? null : [convert(f.slice(start + 1, end), context.depth + 1), end + 1];
+        if (end === undefined) return null;
+        let group = context.converted.get(start);
+        if (!group) {
+            group = [`{${convert(f.slice(start + 1, end), context.depth + 1)}}`, end + 1];
+            context.converted.set(start, group);
+        }
+        return [group[0].slice(1, -1), end + 1];
     }
     if (f[start] === '\\' || ALPHANUMERIC.test(charAt(f, start))) {
         const [text, end] = convertInner(f, start, context);
         return UNCONVERTED.test(text) ? null : [text, end];
     }
     return null;
-}
-
-
-/**
- * Return the command `latex` as it was typed, with the groups that are its `args` at `i`.
- * They are converted already. Leaving them to be converted again takes exponential time
- * when such commands are nested.
- */
-function unconverted(f: string, latex: string, i: number, args: (Converted | null)[]): Converted {
-    let out = latex;
-    let end = i;
-    for (const argument of args) {
-        const start = skipSpaces(f, end);
-        if (!argument || f[start] !== '{') break;
-        out += `${f.slice(end, start)}{${argument[0]}}`;
-        end = argument[1];
-    }
-    return [out, end];
 }
 
 
@@ -489,9 +477,9 @@ function addMark(text: string, mark: string): string {
 function convertFraction(f: string, latex: string, i: number, context: Context): Converted {
     const numerator = convertArgument(f, i, context);
     const denominator = numerator && convertArgument(f, numerator[1], context);
-    if (!denominator) return unconverted(f, latex, i, [numerator, denominator]);
+    if (!denominator) return [latex, i];
     const [over, under, end] = [tidy(numerator[0]), tidy(denominator[0]), denominator[1]];
-    if (!over || !under) return unconverted(f, latex, i, [numerator, denominator]);
+    if (!over || !under) return [latex, i];
 
     const vulgar = vulgarFractions.get(`${over}/${under}`);
     if (vulgar !== undefined) return [vulgar, end];
@@ -573,7 +561,7 @@ function convertFormula(f: string, depth: number): string {
         } else if ((char === 'v' || char === '^') && isFirst && (after === '' || after === ' ')) {
             [text, end] = [char === 'v' ? PRECIPITATE : GAS, i + 1];
         } else if (/[_^\\]/.test(char)) {
-            [text, end] = convertNext(f, i, context);
+            [text, end] = context.converted.get(i) ?? convertNext(f, i, context);
         } else if (count && followsAtom) {
             [text, end] = [toScript(count, '_') ?? count, i + count.length];
         } else if (coefficient) {
@@ -583,7 +571,7 @@ function convertFormula(f: string, depth: number): string {
         } else if (!isFirst && (char === '+' || (char === '-' && /^[ )\],]?$/.test(after)))) {
             [text, end] = [scripts.get('^')!.get(char)!, i + 1];
         } else if (char === '{' || char === '}') {
-            [text, end] = ['', i + 1];
+            [text, end] = context.converted.get(i) ?? ['', i + 1];
         } else {
             [text, end] = [char === '-' ? BOND : char === '#' ? TRIPLE_BOND : char, i + char.length];
         }
